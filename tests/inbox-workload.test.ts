@@ -32,7 +32,11 @@ test("Inbox indexes preserve deleted/incoming/timestamp tie semantics", async ()
     const insert = ctx.db.prepare(
       "INSERT INTO messages(id,conversation_id,external_id,direction,text,status,created_at,deleted_at) VALUES(?,?,?,?,?,'sent',?,?)",
     );
+    const setOriginalDate = ctx.db.prepare(
+      "UPDATE messages SET created_at=? WHERE conversation_id=? AND external_id='one'",
+    );
     for (const id of ids) {
+      setOriginalDate.run("2026-11-30T00:00:00.000Z", id);
       insert.run(
         randomUUID(),
         id,

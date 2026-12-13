@@ -6,19 +6,21 @@ import path from "node:path";
 import { openDb } from "../server/db.js";
 import { Store } from "../server/store.js";
 import { InstagramIntegration } from "../server/instagram.js";
-const envelope = (prefix: string) =>
-  Buffer.from(`${prefix}ig_dm_item:1:IGMessageID:123:456:789`)
+const envelope = (prefix: string, serial = 789) =>
+  Buffer.from(`${prefix}ig_dm_item:1:IGMessageID:123:456:${serial}`)
     .toString("base64")
     .replace(
       /[Z+/=]/g,
       (c) => ({ Z: "ZA", "+": "ZB", "/": "ZC", "=": "ZD" })[c]!,
     );
 for (const early of [true, false])
-  test(`Instagram echo ${early ? "before" : "after"} send confirmation remains one message and one provider POST`, async () => {
+  test(`Instagram native reply with echo ${early ? "before" : "after"} send confirmation remains one message and one provider POST`, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jorik-echo-"));
     const db = openDb(dir, "real");
     const s = new Store(db);
-    let posts = 0;
+    const posts: unknown[] = [];
+    const questionMid = envelope("new_", 790);
+    const replyText = early ? "Я".repeat(500) : "Reply";
     let ig: InstagramIntegration;
     const echo = () =>
       ig.receiveWebhook({
@@ -28,7 +30,12 @@ for (const early of [true, false])
             sender: { id: "shop" },
             recipient: { id: "customer" },
             timestamp: Date.now(),
-            message: { mid: envelope("new_"), text: "Reply", is_echo: true },
+            message: {
+              mid: envelope("new_"),
+              text: replyText,
+              is_echo: true,
+              reply_to: { mid: questionMid },
+            },
           },
         ],
       });
@@ -37,7 +44,7 @@ for (const early of [true, false])
       receiveMode: "webhook" as const,
       fetcher: (async (_u: string, init: RequestInit) => {
         if (init.method === "POST") {
-          posts++;
+          posts.push(JSON.parse(String(init.body)));
           if (early) echo();
           return Response.json({ message_id: envelope("") });
         }
@@ -57,22 +64,35 @@ for (const early of [true, false])
             sender: { id: "customer" },
             recipient: { id: "shop" },
             timestamp: Date.now() - 1000,
-            message: { mid: "question", text: "Question" },
+            message: { mid: questionMid, text: "Question" },
           },
         ],
       });
       const c = s.conversations()[0];
-      const id = s.enqueue(c.id, "Reply", "same-request");
-      s.enqueue(c.id, "Reply", "same-request");
+      const question = s.messages(c.id)[0];
+      const reply = { replyToId: question.id };
+      const id = s.enqueue(c.id, replyText, "same-request", reply);
+      s.enqueue(c.id, replyText, "same-request", reply);
       await Promise.all([s.tick(), s.tick()]);
       if (!early) echo();
       echo();
-      assert.equal(posts, 1);
+      assert.deepEqual(posts, [
+        {
+          recipient: { id: "customer" },
+          messaging_type: "RESPONSE",
+          message: { text: replyText },
+          reply_to: { mid: questionMid },
+        },
+      ]);
       assert.equal(
         s.messages(c.id).filter((m) => m.direction === "out").length,
         1,
       );
-      assert.equal(s.messages(c.id).find((m) => m.id === id)?.status, "sent");
+      const sent = s.message(c.id, id);
+      assert.equal(sent?.status, "sent");
+      assert.equal(sent?.text, replyText);
+      assert.equal(sent?.replyToId, question.id);
+      assert.equal(sent?.reply_to?.text, "Question");
       assert.equal(db.prepare("SELECT count(*) n FROM outbox").get()!.n, 1);
       // Reproduce an existing deployment's duplicate, then verify startup repair.
       db.prepare("UPDATE messages SET instagram_key=NULL WHERE id=?").run(id);
@@ -85,8 +105,8 @@ for (const early of [true, false])
         .messages(c.id)
         .find((m) => m.direction === "out" && m.id !== id)!;
       db.prepare(
-        "UPDATE messages SET reply_to_id=? WHERE external_id='question'",
-      ).run(duplicate.id);
+        "UPDATE messages SET reply_to_id=? WHERE id=?",
+      ).run(duplicate.id, question.id);
       await ig.close();
       ig = new InstagramIntegration(s, options);
       assert.equal(
@@ -96,9 +116,9 @@ for (const early of [true, false])
       assert.equal(
         db
           .prepare(
-            "SELECT reply_to_id FROM messages WHERE external_id='question'",
+            "SELECT reply_to_id FROM messages WHERE id=?",
           )
-          .get()!.reply_to_id,
+          .get(question.id)!.reply_to_id,
         id,
       );
       assert.equal(

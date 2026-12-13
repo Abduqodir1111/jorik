@@ -1255,17 +1255,12 @@ export class InstagramIntegration {
     },
     send: async (a, m) => {
       this.adapter.validateReply(a, m);
-      const target = m.replyToId
-        ? this.store.message(m.conversationId, m.replyToId)
+      const replyMid = m.replyToId
+        ? this.store.message(m.conversationId, m.replyToId)?.externalId
         : undefined;
-      const quotedText = target
-        ? `↪ ${target.text.slice(0, 160)}\n\n${m.text}`
-        : m.text;
-      if (!m.attachments.length && Buffer.byteLength(quotedText, "utf8") > 1000)
-        throw new SendFailure("Сократите ответ вместе с цитатой до 1000 байт.");
-      let message: unknown = {
-        text: target ? `↪ ${target.text.slice(0, 160)}\n\n${m.text}` : m.text,
-      };
+      if (m.replyToId && !replyMid)
+        throw new SendFailure("Сообщение для ответа больше недоступно в Jorik.");
+      let message: unknown = { text: m.text };
       const archive = this.store.db
         .prepare(
           "SELECT file,size FROM archive_jobs WHERE message_id=? AND conversation_id=?",
@@ -1400,6 +1395,7 @@ export class InstagramIntegration {
         recipient: { id: this.recipient(m) },
         messaging_type: "RESPONSE",
         message,
+        ...(replyMid ? { reply_to: { mid: replyMid } } : {}),
       });
       if (!result.message_id)
         throw new SendFailure(
