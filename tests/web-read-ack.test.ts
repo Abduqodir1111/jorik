@@ -62,7 +62,7 @@ test("Web read awaits Telegram acknowledgement, preserves concurrent arrivals an
         cookies,
         payload: { unread: false, throughId: first.id },
       });
-    assert.equal((await read()).statusCode, 400);
+    assert.equal((await read()).statusCode, 500);
     assert.equal(store.conversation(id).unread, 1);
     fail = false;
     assert.equal((await read()).statusCode, 200);
@@ -229,7 +229,7 @@ test("Instagram read failure leaves unread intact; acknowledgement preserves arr
         cookies: { session: token },
         payload: { unread: false, throughId: first.id },
       });
-    assert.equal((await read()).statusCode, 400);
+    assert.equal((await read()).statusCode, 500);
     assert.equal(store.conversation(id).unread, 1);
     fail = false;
     assert.equal((await read()).statusCode, 200);

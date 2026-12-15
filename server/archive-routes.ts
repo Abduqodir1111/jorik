@@ -1,3 +1,4 @@
+import { HttpError } from "./http-error.js";
 import { queueWorker } from "./queue-worker.js";
 import { cachedTelegramArchiveMedia } from "./telegram-archive-media.js";
 import { archiveProgress } from "./archive-progress.js";
@@ -36,6 +37,16 @@ export function registerArchive(
     undefined,
     undefined,
     {
+      protectedFiles: () =>
+        new Set(
+          (
+            store.db
+              .prepare(
+                "SELECT file FROM archive_jobs WHERE file IS NOT NULL AND state IN ('preparing','queued','sending','unknown')",
+              )
+              .all() as { file: string }[]
+          ).map((row) => row.file),
+        ),
       onProgress: (percent, entryId) => {
         if (progressJob && entryId === progressEntry && !stopped)
           progress.update(progressJob, { phase: "preparing", percent });
@@ -44,10 +55,10 @@ export function registerArchive(
   );
   store.prepareArchiveVideo = async (id, expectedKey) => {
     if (expectedKey && (await video.identity(id)).key !== expectedKey)
-      throw new Error("Видео в архиве изменилось. Повторите отправку.");
+      throw new HttpError("Видео в архиве изменилось. Повторите отправку.");
     const v = await video.prepare(id, true);
     if (expectedKey && (await video.identity(id)).key !== expectedKey)
-      throw new Error("Видео в архиве изменилось. Повторите отправку.");
+      throw new HttpError("Видео в архиве изменилось. Повторите отправку.");
     return v;
   };
   const pdfMetadata = new ArchivePdfMetadata(
@@ -87,6 +98,11 @@ export function registerArchive(
         progressEntry = row.entry_id;
         progress.update(row.id, { phase: "preparing", percent: null }, true);
         const identity = await video.identity(row.entry_id);
+        // Protect the generated path before awaiting preparation: another
+        // preparation may trigger LRU cleanup before this job is queued.
+        store.db
+          .prepare("UPDATE archive_jobs SET file=? WHERE id=?")
+          .run(identity.file, row.id);
         const account = store.conversation(row.conversation_id).accountId;
         const reused = cachedTelegramArchiveMedia(
           store.db,
@@ -104,7 +120,7 @@ export function registerArchive(
             }
           : await video.prepare(row.entry_id, true);
         if ((await video.identity(row.entry_id)).key !== identity.key)
-          throw new Error("Видео в архиве изменилось. Повторите отправку.");
+          throw new HttpError("Видео в архиве изменилось. Повторите отправку.");
         if (stopped) return;
         store.db.transaction(() => {
           store.db
@@ -210,7 +226,7 @@ export function registerArchive(
     index.search(query.parse(req.query).q, query.parse(req.query)),
   );
   app.post("/api/archive/reindex", async (_req, reply) => {
-    if (!opts?.roots.length) throw new Error("Папки архива не настроены");
+    if (!opts?.roots.length) throw new HttpError("Папки архива не настроены");
     void rebuild();
     return reply.code(202).send({ indexing: true });
   });
@@ -237,7 +253,7 @@ export function registerArchive(
     );
     if (!task) {
       if (linkTasks.size >= 40)
-        throw new Error("Слишком много запросов ссылок. Повторите позже.");
+        throw new HttpError("Слишком много запросов ссылок. Повторите позже.");
       task = {
         id: randomUUID(),
         entryId: id,
@@ -262,14 +278,14 @@ export function registerArchive(
     }
     await Promise.race([task.work, delay(200)]);
     if (task.state === "ready") return { url: task.url };
-    if (task.state === "error") throw new Error(task.error);
+    if (task.state === "error") throw new HttpError(task.error);
     return reply.code(202).send({ taskId: task.id, state: "pending" });
   });
   app.get<{ Params: { id: string } }>("/api/archive/links/:id", async (req) => {
     const task = linkTasks.get(req.params.id);
     if (!task)
       throw Object.assign(
-        new Error("Запрос ссылки не найден. Повторите открытие."),
+        new HttpError("Запрос ссылки не найден. Повторите открытие."),
         { statusCode: 404 },
       );
     return { state: task.state, url: task.url, error: task.error };
@@ -321,14 +337,14 @@ export function registerArchive(
         existing.conversation_id !== b.conversationId ||
         existing.entry_id !== b.id
       )
-        throw new Error("Ключ отправки уже используется");
+        throw new HttpError("Ключ отправки уже используется");
       return reply.code(202).send(getJob(existing.id));
     }
     const c = store.conversation(b.conversationId),
       a = store.account(c.accountId);
     if (c.deletedAt)
       throw Object.assign(
-        new Error("Сначала восстановите удалённый диалог в настройках."),
+        new HttpError("Сначала восстановите удалённый диалог в настройках."),
         { statusCode: 409 },
       );
     const preview = {
@@ -346,7 +362,7 @@ export function registerArchive(
     const entry = await index.get(b.id, "video");
     if (store.conversation(c.id).deletedAt)
       throw Object.assign(
-        new Error("Сначала восстановите удалённый диалог в настройках."),
+        new HttpError("Сначала восстановите удалённый диалог в настройках."),
         { statusCode: 409 },
       );
     // index.get touches disk: another request may have inserted the same intent
@@ -358,7 +374,7 @@ export function registerArchive(
       .get(b.idempotencyKey) as any;
     if (raced) {
       if (raced.conversation_id !== b.conversationId || raced.entry_id !== b.id)
-        throw new Error("Ключ отправки уже используется");
+        throw new HttpError("Ключ отправки уже используется");
       return reply.code(202).send(getJob(raced.id));
     }
 
@@ -371,7 +387,9 @@ export function registerArchive(
           .get() as any
       ).n >= 20
     )
-      throw new Error("Очередь подготовки заполнена. Дождитесь завершения.");
+      throw new HttpError(
+        "Очередь подготовки заполнена. Дождитесь завершения.",
+      );
     const id = randomUUID();
     store.db
       .prepare(
@@ -425,6 +443,9 @@ export function registerArchive(
         throw e;
       }
       // Fastify static's file sender supports Range without reading the whole video into RAM.
+      const release = video.lease(row.file);
+      reply.raw.once("finish", release);
+      reply.raw.once("close", release);
       return reply.sendFile(
         path.basename(row.file),
         path.resolve(dataDir, "archive-cache"),

@@ -1,3 +1,4 @@
+import { HttpError } from "./http-error.js";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -70,12 +71,14 @@ export function registerOrders(app: FastifyInstance, store: Store) {
   ) => {
     if (expected === undefined)
       throw Object.assign(
-        new Error("Обновите страницу: для изменения заказа нужна его версия."),
+        new HttpError(
+          "Обновите страницу: для изменения заказа нужна его версия.",
+        ),
         { statusCode: 428 },
       );
     if (expected !== JSON.stringify(order.updatedAt))
       throw Object.assign(
-        new Error(
+        new HttpError(
           "Заказ уже изменён другим продавцом. Скопируйте свои правки, закройте форму и откройте заказ заново.",
         ),
         { statusCode: 409 },
@@ -89,9 +92,66 @@ export function registerOrders(app: FastifyInstance, store: Store) {
     const r = db.prepare("SELECT * FROM orders WHERE id=?").get(id) as
       Row | undefined;
     if (!r)
-      throw Object.assign(new Error("Заказ не найден"), { statusCode: 404 });
+      throw Object.assign(new HttpError("Заказ не найден"), {
+        statusCode: 404,
+      });
     return decode(r);
   };
+  app.get("/api/orders/browse", async (req) => {
+    const q = z
+      .object({
+        q: z.string().trim().max(200).default(""),
+        source: z.enum(["ALL", "STOREBOOKS", "MANGASTORE"]).default("ALL"),
+        type: z.enum(["all", "delivery", "pickup", "mail"]).default("all"),
+        from: date.optional(),
+        to: date.optional(),
+        offset: z.coerce.number().int().min(0).max(1000000).default(0),
+        limit: z.coerce.number().int().min(1).max(100).default(50),
+      })
+      .parse(req.query);
+    const where: string[] = [],
+      values: (string | number)[] = [];
+    if (q.q) {
+      where.push(
+        "(instr(search_fold(json_extract(data,'$.client')),search_fold(?))>0 OR instr(phone,?)>0 OR instr(COALESCE(json_extract(data,'$.additionalPhone'),''),?)>0 OR instr(search_fold(json_extract(data,'$.items')),search_fold(?))>0)",
+      );
+      values.push(q.q, q.q, q.q, q.q);
+    }
+    if (q.source !== "ALL") {
+      where.push(
+        "COALESCE(json_extract(data,'$.storeId'),upper(trim(json_extract(data,'$.source'))))=?",
+      );
+      values.push(q.source);
+    }
+    if (q.type !== "all") {
+      where.push("json_extract(data,'$.deliveryType')=?");
+      values.push(q.type);
+    }
+    if (q.from) {
+      where.push("date>=?");
+      values.push(q.from);
+    }
+    if (q.to) {
+      where.push("date<=?");
+      values.push(q.to);
+    }
+    const clause = where.length ? " WHERE " + where.join(" AND ") : "";
+    const total = (
+      db.prepare("SELECT COUNT(*) n FROM orders" + clause).get(...values) as {
+        n: number;
+      }
+    ).n;
+    const items = (
+      db
+        .prepare(
+          "SELECT * FROM orders" +
+            clause +
+            " ORDER BY date DESC,created_at DESC,id DESC LIMIT ? OFFSET ?",
+        )
+        .all(...values, q.limit, q.offset) as Row[]
+    ).map(decode);
+    return { items, total };
+  });
   const validate = (body: unknown, existing?: Order) => {
     const o = schema.parse(body);
     if (
@@ -100,7 +160,7 @@ export function registerOrders(app: FastifyInstance, store: Store) {
         (existing.conversationId &&
           (o.client !== existing.client || o.source !== existing.source)))
     )
-      throw new Error("Клиент и источник заказа из чата не изменяются");
+      throw new HttpError("Клиент и источник заказа из чата не изменяются");
     if (o.conversationId) o.storeId = existing?.storeId;
     if (o.conversationId && !existing) {
       const c = store.conversation(o.conversationId),
@@ -122,7 +182,7 @@ export function registerOrders(app: FastifyInstance, store: Store) {
           a.id,
         );
     } else if (!o.conversationId && !manualSources.some((s) => s === o.source))
-      throw new Error("Неверный источник ручного заказа");
+      throw new HttpError("Неверный источник ручного заказа");
     if (o.deliveryType !== "delivery") {
       o.district = "";
       o.address = "";
@@ -130,24 +190,37 @@ export function registerOrders(app: FastifyInstance, store: Store) {
     }
     return o;
   };
-  app.get<{ Querystring: { phone?: string } }>("/api/orders", async (req) => {
-    const phone = req.query.phone;
-    if (phone)
-      z.string()
-        .regex(/^\+998\d{9}$/)
-        .parse(phone);
-    return (
-      phone
-        ? db
-            .prepare(
-              "SELECT * FROM orders WHERE phone=? OR json_extract(data,'$.additionalPhone')=? ORDER BY date DESC,created_at DESC",
-            )
-            .all(phone, phone)
-        : db
-            .prepare("SELECT * FROM orders ORDER BY date DESC,created_at DESC")
-            .all()
-    ).map((r) => decode(r as Row));
-  });
+  app.get<{ Querystring: { phone?: string; conversationId?: string } }>(
+    "/api/orders",
+    async (req) => {
+      const phone = req.query.phone;
+      const conversationId = req.query.conversationId;
+      if (conversationId) z.string().uuid().parse(conversationId);
+      if (phone)
+        z.string()
+          .regex(/^\+998\d{9}$/)
+          .parse(phone);
+      return (
+        conversationId
+          ? db
+              .prepare(
+                "SELECT * FROM orders WHERE json_extract(data,'$.conversationId')=? ORDER BY date DESC,created_at DESC",
+              )
+              .all(conversationId)
+          : phone
+            ? db
+                .prepare(
+                  "SELECT * FROM orders WHERE phone=? OR json_extract(data,'$.additionalPhone')=? ORDER BY date DESC,created_at DESC",
+                )
+                .all(phone, phone)
+            : db
+                .prepare(
+                  "SELECT * FROM orders ORDER BY date DESC,created_at DESC",
+                )
+                .all()
+      ).map((r) => decode(r as Row));
+    },
+  );
   app.get("/api/orders/export", async (req, reply) => {
     const filter = z
       .object({
@@ -195,11 +268,18 @@ export function registerOrders(app: FastifyInstance, store: Store) {
       if (previous) {
         if (previous.payload !== payload)
           throw Object.assign(
-            new Error("Этот запрос уже использован для другого заказа."),
+            new HttpError("Этот запрос уже использован для другого заказа."),
             { statusCode: 409 },
           );
-        if (!db.prepare("SELECT 1 FROM orders WHERE id=?").get(previous.order_id))
-          throw Object.assign(new Error("Заказ по этому запросу уже удалён. Для нового заказа откройте новую форму."), {statusCode:409});
+        if (
+          !db.prepare("SELECT 1 FROM orders WHERE id=?").get(previous.order_id)
+        )
+          throw Object.assign(
+            new HttpError(
+              "Заказ по этому запросу уже удалён. Для нового заказа откройте новую форму.",
+            ),
+            { statusCode: 409 },
+          );
         return { order: get(previous.order_id), created: false };
       }
       const o = validate(req.body),

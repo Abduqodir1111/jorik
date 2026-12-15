@@ -1,3 +1,4 @@
+import { HttpError } from "./http-error.js";
 import {
   instagramMessageKey,
   reconcileInstagramMessage,
@@ -69,7 +70,17 @@ export class Store {
     const message = this.message(conversationId, id);
     if (message) this.messageUpdated(message);
   }
-  resolveAdapter: (account: Account) => Adapter = adapterFor;
+  private readonly adapters = new Map<string, Adapter>();
+  registerAdapter(accountId: string, adapter: Adapter) {
+    this.adapters.set(accountId, adapter);
+  }
+  unregisterAdapter(accountId: string, adapter: Adapter) {
+    if (this.adapters.get(accountId) === adapter)
+      this.adapters.delete(accountId);
+  }
+  resolveAdapter: (account: Account) => Adapter = (account) =>
+    (account.mode === "real" && this.adapters.get(account.id)) ||
+    adapterFor(account);
   accounts(): Account[] {
     return (
       this.db
@@ -80,7 +91,9 @@ export class Store {
   account(id: string) {
     const a = this.accounts().find((a) => a.id === id);
     if (!a)
-      throw Object.assign(new Error("Аккаунт не найден"), { statusCode: 404 });
+      throw Object.assign(new HttpError("Аккаунт не найден"), {
+        statusCode: 404,
+      });
     return a;
   }
   conversations(): Conversation[] {
@@ -97,7 +110,9 @@ export class Store {
     const c = this.db.prepare(conversationSelect + " WHERE c.id=?").get(id) as
       Conversation | undefined;
     if (!c)
-      throw Object.assign(new Error("Диалог не найден"), { statusCode: 404 });
+      throw Object.assign(new HttpError("Диалог не найден"), {
+        statusCode: 404,
+      });
     return { ...c, needsReply: c.unread > 0 };
   }
   revealForIncoming(id: string, createdAt: string, live = false) {
@@ -131,7 +146,8 @@ export class Store {
           .get(page.before, id) as
           { created_at: string; rowid: number } | undefined)
       : undefined;
-    if (page?.before && !cursor) throw new Error("Граница истории не найдена");
+    if (page?.before && !cursor)
+      throw new HttpError("Граница истории не найдена");
     const select =
       "SELECT id,conversation_id AS conversationId,external_id AS externalId,direction,text,status,created_at AS createdAt,error,attachments,edited_at AS editedAt,reactions,reply_to_id AS replyToId,read_at AS readAt,reply_to_external_id AS replyExternalId,reply_to_snapshot AS replySnapshot FROM messages WHERE conversation_id=? AND deleted_at IS NULL";
     const rows = (
@@ -300,7 +316,7 @@ export class Store {
     const c = this.conversation(id);
     if (c.deletedAt)
       throw Object.assign(
-        new Error("Сначала восстановите удалённый диалог в настройках."),
+        new HttpError("Сначала восстановите удалённый диалог в настройках."),
         { statusCode: 409 },
       );
     return this.db.transaction(() => {
@@ -312,7 +328,7 @@ export class Store {
         { message_id: string; conversation_id: string } | undefined;
       if (existing) {
         if (existing.conversation_id !== id)
-          throw new Error("Ключ отправки уже используется");
+          throw new HttpError("Ключ отправки уже используется");
         return existing.message_id;
       }
       if (
@@ -323,7 +339,7 @@ export class Store {
           )
           .get(options.replyToId, id)
       )
-        throw new Error("Сообщение для ответа не найдено в этом диалоге.");
+        throw new HttpError("Сообщение для ответа не найдено в этом диалоге.");
       const upload = options.uploadId
         ? (this.db
             .prepare(
@@ -334,7 +350,7 @@ export class Store {
             | undefined)
         : undefined;
       if (options.uploadId && !upload)
-        throw new Error("Вложение не принадлежит этому диалогу.");
+        throw new HttpError("Вложение не принадлежит этому диалогу.");
       const archive = options.archiveJobId
         ? (this.db
             .prepare(
@@ -344,7 +360,7 @@ export class Store {
             { id: string; size: number; duration: number } | undefined)
         : undefined;
       if (options.archiveJobId && !archive)
-        throw new Error("Видео не принадлежит этому диалогу");
+        throw new HttpError("Видео не принадлежит этому диалогу");
       const mid = randomUUID(),
         now = new Date().toISOString();
       this.db
@@ -499,7 +515,7 @@ export class Store {
 }
 export function seed(store: Store) {
   if (store.accounts().some((a) => a.mode !== "demo"))
-    throw new Error("Демо-данные запрещены в реальном режиме");
+    throw new HttpError("Демо-данные запрещены в реальном режиме");
   const names = [
     [
       "Анна Смирнова",

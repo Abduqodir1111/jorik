@@ -10,6 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mediaGate } from "./media-gate.js";
+import { pruneArchiveCache } from "./archive-cache.js";
 import type { ArchiveIndex } from "./archive-index.js";
 const run = promisify(execFile);
 export interface PreparedVideo {
@@ -90,6 +91,18 @@ export class ArchiveVideo {
   private running?: Promise<void>;
   private controller = new AbortController();
   private metadata = new Map<string, ReturnType<typeof parseVideoMetadata>>();
+  private readonly readers = new Map<string, number>();
+  lease(file: string) {
+    this.readers.set(file, (this.readers.get(file) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const count = (this.readers.get(file) ?? 1) - 1;
+      if (count) this.readers.set(file, count);
+      else this.readers.delete(file);
+    };
+  }
   constructor(
     readonly index: ArchiveIndex,
     readonly cacheDir: string,
@@ -100,6 +113,7 @@ export class ArchiveVideo {
       memory?: () => Promise<MediaMemorySnapshot>;
       memoryWaitMs?: number;
       memoryRetryMs?: number;
+      protectedFiles?: () => ReadonlySet<string>;
     } = {},
   ) {}
   private progress(percent: number | null) {
@@ -134,14 +148,18 @@ export class ArchiveVideo {
         stat.size <= 18 * 1024 * 1024 &&
         (await fs.realpath(file)) ===
           path.join(await fs.realpath(this.cacheDir), path.basename(file))
-      )
+      ) {
+        const now = new Date();
+        await fs.utimes(file, now, now).catch(() => {});
         return file;
+      }
     } catch {
       /* No completed copy yet; stream the original. */
     }
     return undefined;
   }
   prepare(id: string, priority = false) {
+    if (this.stopped) return Promise.reject(new Error("Подготовка остановлена"));
     const existing = this.pending.get(id);
     if (existing) {
       if (priority) {
@@ -332,6 +350,8 @@ export class ArchiveVideo {
     };
     try {
       const cached = await result();
+      const now = new Date();
+      await fs.utimes(file, now, now).catch(() => {});
       this.progress(100);
       return cached;
     } catch {}
@@ -353,14 +373,18 @@ export class ArchiveVideo {
 
     const temp = file + "." + randomUUID() + ".tmp.mp4";
     try {
-      let cacheBytes = 0;
-      for (const name of await fs.readdir(this.cacheDir)) {
-        if (name.endsWith(".chat.mp4"))
-          cacheBytes += (await fs.stat(path.join(this.cacheDir, name))).size;
-      }
+      const cacheBytes = await pruneArchiveCache(
+        this.cacheDir,
+        () =>
+          new Set([
+            ...this.readers.keys(),
+            ...(this.options.protectedFiles?.() || []),
+            file,
+          ]),
+      );
       if (cacheBytes > 2 * 1024 * 1024 * 1024)
         throw new Error(
-          "Кэш видео достиг 2 ГБ. Требуется очистка старых копий.",
+          "Кэш занят используемыми видео. Повторите после завершения отправок.",
         );
       await this.waitForMemory(canRemux ? 96 : 180, canRemux ? 64 : 160);
       const disk = await fs.statfs(this.cacheDir);

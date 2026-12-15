@@ -1,4 +1,8 @@
+import { registerAuthRoutes } from "./routes/auth.js";
+import { registerEventRoutes } from "./routes/events.js";
+import { HttpError } from "./http-error.js";
 import { queueWorker } from "./queue-worker.js";
+import { cleanupDraftUploads, maintainDatabase } from "./maintenance.js";
 import { InboxSnapshots } from "./inbox-sync.js";
 import type { InboxState } from "../shared/inbox-sync.js";
 import compress from "@fastify/compress";
@@ -25,7 +29,7 @@ import type { ServerResponse } from "node:http";
 import { sendEvent } from "./event-stream.js";
 import { openDb } from "./db.js";
 import { Store } from "./store.js";
-import { checkPassword, hashToken } from "./auth.js";
+import { hashToken } from "./auth.js";
 import type { Mode } from "../shared/types.js";
 export async function createApp(opts: {
   dataDir: string;
@@ -183,7 +187,8 @@ export async function createApp(opts: {
   }
   const instagramFor = (accountId: string) => {
     const integration = instagrams.get(accountId);
-    if (!integration) throw new Error("Instagram этого аккаунта не настроен.");
+    if (!integration)
+      throw new HttpError("Instagram этого аккаунта не настроен.");
     return integration;
   };
   const receiveMeta = (entry: any) => {
@@ -200,7 +205,7 @@ export async function createApp(opts: {
       ...(entry?.changes || []).map((change: any) => change.value),
     ];
     if (!total && events.some((event) => event?.message?.mid || event?.read))
-      throw new Error("Не найден получатель или формат сообщения Meta");
+      throw new HttpError("Не найден получатель или формат сообщения Meta");
     return total;
   };
   const inbox = metaWebhookInbox(
@@ -225,9 +230,19 @@ export async function createApp(opts: {
   });
   app.setErrorHandler((err, _req, reply) => {
     const e = err as Error & { statusCode?: number };
-    reply.code(e instanceof z.ZodError ? 400 : (e.statusCode ?? 400)).send({
-      error: e instanceof z.ZodError ? "Проверьте введённые данные" : e.message,
+    const status = e instanceof z.ZodError ? 400 : e.statusCode;
+    if (status && status >= 400 && status < 500) {
+      return reply.code(status).send({
+        error:
+          e instanceof z.ZodError ? "Проверьте введённые данные" : e.message,
+      });
+    }
+    // Log only a diagnostic code/name, never SQL, request bodies or credentials.
+    const code = (e as Error & { code?: string }).code;
+    console.error("HTTP request failed", {
+      code: typeof code === "string" ? code.slice(0, 80) : e.name,
     });
+    return reply.code(500).send({ error: "Внутренняя ошибка сервера" });
   });
   app.addHook("onRequest", async (req, reply) => {
     reply
@@ -308,59 +323,12 @@ export async function createApp(opts: {
       });
     }
   });
-  app.get("/api/auth-status", async (req) => ({
-    authenticated:
-      !!opts.localAccess ||
-      !!db
-        .prepare("SELECT 1 FROM sessions WHERE token_hash=? AND expires_at>?")
-        .get(hashToken(req.cookies.session ?? ""), Date.now()),
-    configured: !!db.prepare("SELECT 1 FROM owner").get(),
+  registerAuthRoutes(app, {
+    db,
     mode: opts.mode,
-    localAccess: !!opts.localAccess,
-  }));
-  app.post(
-    "/api/login",
-    { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
-    async (req, reply) => {
-      const { password, remember } = z
-        .object({
-          password: z.string().max(256),
-          remember: z.boolean().default(false),
-        })
-        .parse(req.body);
-      const owner = db
-        .prepare("SELECT password_hash FROM owner WHERE id=1")
-        .get() as { password_hash: string } | undefined;
-      if (!owner || !checkPassword(password, owner.password_hash))
-        return reply.code(401).send({ error: "Неверный пароль" });
-      const token = randomBytes(32).toString("hex");
-      db.prepare("DELETE FROM sessions WHERE expires_at<?").run(Date.now());
-      const duration = remember ? rememberedSessionSeconds : 86400;
-      db.transaction(() => {
-        db.prepare(
-          "INSERT INTO sessions(token_hash,expires_at) VALUES(?,?)",
-        ).run(hashToken(token), Date.now() + duration * 1000);
-        if (remember)
-          db.prepare(
-            "INSERT INTO remembered_sessions(token_hash) VALUES(?)",
-          ).run(hashToken(token));
-      })();
-      reply.setCookie("session", token, {
-        ...sessionCookie,
-        maxAge: duration,
-      });
-      return { ok: true };
-    },
-  );
-  app.post("/api/logout", async (req, reply) => {
-    db.prepare("DELETE FROM push_subscriptions WHERE session_hash=?").run(
-      hashToken(req.cookies.session ?? ""),
-    );
-    db.prepare("DELETE FROM sessions WHERE token_hash=?").run(
-      hashToken(req.cookies.session ?? ""),
-    );
-    reply.clearCookie("session", { path: "/" });
-    return { ok: true };
+    localAccess: opts.localAccess,
+    sessionCookie,
+    rememberedSessionSeconds,
   });
   push.register(app);
   const accountQuery = (query: unknown) =>
@@ -372,7 +340,7 @@ export async function createApp(opts: {
   const tg = (accountId: string) => {
     const integration = telegrams.get(accountId);
     if (!integration)
-      throw new Error("Вход в Telegram доступен только в реальном режиме.");
+      throw new HttpError("Вход в Telegram доступен только в реальном режиме.");
     return integration;
   };
   app.get(
@@ -435,7 +403,7 @@ export async function createApp(opts: {
         await tg(accountQuery(req.query)).sync();
         return { ok: true };
       } catch {
-        throw new Error(
+        throw new HttpError(
           "Синхронизация не выполнена. Причина указана в карточке аккаунта.",
         );
       }
@@ -462,7 +430,7 @@ export async function createApp(opts: {
         )
         .get(req.params.id) as { account_id: string } | undefined;
       if (!row || !row.account_id.startsWith("telegram-"))
-        throw new Error("Редактирование доступно только в Telegram.");
+        throw new HttpError("Редактирование доступно только в Telegram.");
       return tg(row.account_id).edit(
         req.params.id,
         body.text,
@@ -477,7 +445,7 @@ export async function createApp(opts: {
       )
       .get(req.params.id) as { account_id: string } | undefined;
     if (!row || !row.account_id.startsWith("telegram-"))
-      throw new Error(
+      throw new HttpError(
         "Удаление доступно только для отправленных сообщений Telegram.",
       );
     return tg(row.account_id).deleteMessage(req.params.id);
@@ -495,7 +463,9 @@ export async function createApp(opts: {
         )
         .get(req.params.id) as { account_id: string } | undefined;
       if (!row || !row.account_id.startsWith("telegram-"))
-        throw new Error("Отправка реакций здесь доступна только в Telegram.");
+        throw new HttpError(
+          "Отправка реакций здесь доступна только в Telegram.",
+        );
       return tg(row.account_id).react(req.params.id, body.emoji);
     },
   );
@@ -609,7 +579,7 @@ export async function createApp(opts: {
           "SELECT c.account_id FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.id=?",
         )
         .get(req.params.id) as { account_id: string } | undefined;
-      if (!row) throw new Error("Вложение не найдено.");
+      if (!row) throw new HttpError("Вложение не найдено.");
       const media = await instagramFor(row.account_id).media(
         req.params.id,
         Number(req.params.index),
@@ -650,7 +620,7 @@ export async function createApp(opts: {
       return { ok: true };
     }
     if (!instagrams.size)
-      throw new Error("Добавьте токен Instagram на сервере.");
+      throw new HttpError("Добавьте токен Instagram на сервере.");
     await Promise.all([...instagrams.values()].map((i) => i.sync()));
     return { ok: true };
   });
@@ -829,7 +799,7 @@ export async function createApp(opts: {
             .get(...(throughId ? [conv.id, throughId] : [conv.id])) as
             { id: string; created_at: string; rowid: number } | undefined);
       if (!unread && throughId && !boundary)
-        throw new Error("Сообщение для прочтения не найдено");
+        throw new HttpError("Сообщение для прочтения не найдено");
       if (!unread && conv.unread === 0) return { ok: true };
       const remainingUnread = () => {
         const current = store.conversation(conv.id).unread;
@@ -853,7 +823,7 @@ export async function createApp(opts: {
         else if (account.platform === "telegram") {
           const telegram = telegrams.get(account.id);
           if (!telegram)
-            throw new Error("Telegram не подключён для отметки прочтения.");
+            throw new HttpError("Telegram не подключён для отметки прочтения.");
           await telegram.markSeen(conv.id, boundary.id);
         }
       }
@@ -880,7 +850,7 @@ export async function createApp(opts: {
         .strict()
         .parse(req.body);
       if (!b.text && !b.uploadId)
-        throw new Error("Добавьте текст или изображение.");
+        throw new HttpError("Добавьте текст или изображение.");
       const id = store.enqueue(req.params.id, b.text, b.key, b);
       publish();
       return { id };
@@ -914,7 +884,7 @@ export async function createApp(opts: {
       req.headers["if-match"] !== JSON.stringify(hashToken(current))
     )
       throw Object.assign(
-        new Error(
+        new HttpError(
           "Шаблоны изменены другим продавцом. Скопируйте свои правки и обновите страницу.",
         ),
         { statusCode: 409 },
@@ -957,11 +927,11 @@ export async function createApp(opts: {
         .parse(req.body);
       const bytes = Buffer.from(body.data, "base64");
       if (!bytes.length || bytes.length > 8 * 1024 * 1024)
-        throw new Error("Максимальный размер изображения — 8 МБ.");
+        throw new HttpError("Максимальный размер изображения — 8 МБ.");
       const mime = imageMime(bytes),
         id = randomUUID();
       if (!["image/jpeg", "image/png"].includes(mime))
-        throw new Error("Выберите JPG или PNG.");
+        throw new HttpError("Выберите JPG или PNG.");
       db.prepare("INSERT INTO uploads VALUES(?,?,?,?,?,?)").run(
         id,
         req.params.id,
@@ -970,10 +940,6 @@ export async function createApp(opts: {
         bytes,
         new Date().toISOString(),
       );
-      // Remove abandoned drafts after a day; attachments in the outbox/history are retained.
-      db.prepare(
-        "DELETE FROM uploads WHERE created_at < ? AND NOT EXISTS(SELECT 1 FROM messages WHERE attachments LIKE '%' || uploads.id || '%')",
-      ).run(new Date(Date.now() - 86400000).toISOString());
       return { id, name: body.name };
     },
   );
@@ -1059,30 +1025,7 @@ export async function createApp(opts: {
       return { ok: true };
     },
   );
-  app.get("/api/events", { compress: false }, async (req, reply) => {
-    reply.hijack();
-    for (const [name, value] of Object.entries(reply.getHeaders()))
-      if (value !== undefined) reply.raw.setHeader(name, value);
-    reply.raw.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    });
-    reply.raw.write("data: connected\n\n");
-    clients.add(reply.raw);
-    const timer = setInterval(() => {
-      const valid = db
-        .prepare("SELECT 1 FROM sessions WHERE token_hash=? AND expires_at>?")
-        .get(hashToken(req.cookies.session ?? ""), Date.now());
-      if (!opts.localAccess && !valid) reply.raw.end();
-      else sendEvent(clients, reply.raw, ": heartbeat\n\n");
-    }, 15000);
-    req.raw.on("close", () => {
-      clearInterval(timer);
-      clients.delete(reply.raw);
-    });
-  });
+  registerEventRoutes(app, { db, clients, localAccess: opts.localAccess });
   await app.register(staticFiles, {
     root: path.join(opts.dataDir, "attachments"),
     prefix: "/api/files/",
@@ -1127,6 +1070,28 @@ export async function createApp(opts: {
           },
         );
   store.queueChanged = () => messageWorker?.kick();
+  const draftCleanup =
+    opts.worker === false
+      ? undefined
+      : setInterval(() => {
+          try {
+            cleanupDraftUploads(db);
+          } catch {
+            console.warn("Draft upload cleanup failed");
+          }
+        }, 3600000);
+  const maintenance =
+    opts.worker === false
+      ? undefined
+      : setInterval(() => {
+          try {
+            maintainDatabase(db);
+          } catch {
+            console.warn("Database maintenance failed");
+          }
+        }, 21600000);
+  draftCleanup?.unref();
+  maintenance?.unref();
   const pushTimer =
     opts.worker === false
       ? undefined
@@ -1136,6 +1101,8 @@ export async function createApp(opts: {
             .catch(() => console.warn("Web Push queue unavailable"));
         }, 5000);
   app.addHook("preClose", async () => {
+    clearInterval(draftCleanup);
+    clearInterval(maintenance);
     clearInterval(pushTimer);
     await push.close();
     clearTimeout(publishTimer);
@@ -1149,6 +1116,12 @@ export async function createApp(opts: {
     messageWorker?.close();
     for (const c of clients) c.end();
     while (store.busy) await new Promise((r) => setTimeout(r, 10));
+    try {
+      db.pragma("wal_checkpoint(TRUNCATE)");
+      db.pragma("optimize");
+    } catch {
+      console.warn("Final database maintenance deferred");
+    }
     db.close();
   });
   return { app, store, db, archive };

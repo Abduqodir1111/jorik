@@ -307,7 +307,8 @@ test(
       );
       try {
         assert.equal((await restarted.prepare(id)).file, result.file);
-        assert.equal((await fs.stat(result.file)).mtimeMs, cachedStat.mtimeMs);
+        assert.ok((await fs.stat(result.file)).mtimeMs >= cachedStat.mtimeMs);
+        assert.equal((await fs.stat(result.file)).size, cachedStat.size);
       } finally {
         await restarted.close();
       }

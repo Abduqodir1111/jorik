@@ -22,7 +22,15 @@ export function queueWorker(
     } finally {
       running = false;
       if (!closed) {
-        const next = nextAt();
+        let next: number | null;
+        try {
+          next = nextAt();
+        } catch {
+          console.warn("Queue schedule lookup failed");
+          timer = setTimeout(kick, 1000);
+          timer.unref();
+          return;
+        }
         if (requested) kick();
         else if (next !== null) {
           timer = setTimeout(

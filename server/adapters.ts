@@ -1,4 +1,5 @@
 import type { Account, Capabilities, Message } from "../shared/types.js";
+import { HttpError } from "./http-error.js";
 export interface IncomingEvent {
   externalConversationId: string;
   externalMessageId: string;
@@ -6,7 +7,7 @@ export interface IncomingEvent {
   username: string;
   text: string;
 }
-export class SendFailure extends Error {
+export class SendFailure extends HttpError {
   constructor(
     message: string,
     public ambiguous = false,
@@ -17,24 +18,13 @@ export class SendFailure extends Error {
 }
 export interface Adapter {
   capabilities: Capabilities;
-  connectionState(account: Account): Account["state"];
   normalizeIncoming(payload: unknown): IncomingEvent;
-  loadDialogs(account: Account): Promise<IncomingEvent[]>;
-  loadHistory(
-    account: Account,
-    externalConversationId: string,
-  ): Promise<IncomingEvent[]>;
   send(
     account: Account,
     message: Message,
     idempotencyKey: string,
   ): Promise<{ externalId: string }>;
   validateReply(account: Account, message: Message): void;
-  reconnectAndSync(account: Account): Promise<IncomingEvent[]>;
-  handleWebhook?(
-    rawBody: Buffer,
-    headers: Record<string, string>,
-  ): Promise<IncomingEvent[]>;
 }
 const none: Capabilities = {
   text: false,
@@ -48,9 +38,6 @@ const none: Capabilities = {
 };
 export class DemoAdapter implements Adapter {
   capabilities = { ...none, text: true, history: true, idempotency: true };
-  connectionState(a: Account) {
-    return a.state;
-  }
   normalizeIncoming(payload: unknown) {
     const p = payload as IncomingEvent;
     if (
@@ -60,15 +47,6 @@ export class DemoAdapter implements Adapter {
     )
       throw new Error("Некорректное событие");
     return p;
-  }
-  async loadDialogs() {
-    return [];
-  }
-  async loadHistory() {
-    return [];
-  }
-  async reconnectAndSync() {
-    return [];
   }
   validateReply(a: Account) {
     if (a.state !== "connected")
@@ -94,19 +72,7 @@ export class DemoAdapter implements Adapter {
 }
 export class UnconfiguredAdapter implements Adapter {
   capabilities = none;
-  connectionState() {
-    return "unconfigured" as const;
-  }
   normalizeIncoming(): IncomingEvent {
-    throw new Error("API не настроен");
-  }
-  async loadDialogs(): Promise<IncomingEvent[]> {
-    throw new Error("API не настроен");
-  }
-  async loadHistory(): Promise<IncomingEvent[]> {
-    throw new Error("API не настроен");
-  }
-  async reconnectAndSync(): Promise<IncomingEvent[]> {
     throw new Error("API не настроен");
   }
   validateReply() {

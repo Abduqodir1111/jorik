@@ -1,3 +1,4 @@
+import { HttpError } from "./http-error.js";
 import { createReadStream } from "node:fs";
 import { recoveryDelay, logRecovery } from "./integration-recovery.js";
 import { reconcileInstagramMessage } from "./instagram-message-key.js";
@@ -114,9 +115,7 @@ export class InstagramIntegration {
         else update.run(instagramMessageKey(row.external_id), row.id);
       }
     })();
-    const fallback = store.resolveAdapter;
-    store.resolveAdapter = (a) =>
-      a.mode === "real" && a.id === this.accountId ? this.adapter : fallback(a);
+    store.registerAdapter(this.accountId, this.adapter);
     store.db
       .prepare(
         "UPDATE accounts SET adapter='instagram-graph',state='offline',error='Подключаем Instagram…' WHERE id=?",
@@ -204,7 +203,7 @@ export class InstagramIntegration {
       "me?fields=id,name,instagram_business_account{id,username}",
     );
     if (!me.id || !me.instagram_business_account?.id)
-      throw new Error(
+      throw new HttpError(
         "У страницы нет связанного профессионального Instagram-аккаунта.",
       );
     const identity = this.store.db
@@ -215,7 +214,7 @@ export class InstagramIntegration {
       (identity.page_id !== me.id ||
         identity.ig_id !== me.instagram_business_account.id)
     )
-      throw new Error(
+      throw new HttpError(
         "Токен принадлежит другому аккаунту. Подключение к сохранённым диалогам остановлено.",
       );
     if (this.closed) return;
@@ -297,13 +296,9 @@ export class InstagramIntegration {
         peer.username ?? "",
         date.toISOString(),
       );
-      const savedPeer = db
-        .prepare(
-          "SELECT recipient_id FROM instagram_threads WHERE conversation_id=?",
-        )
-        .get(id) as { recipient_id: string } | undefined;
+      const savedPeer = this.threadRecipient(id);
       if (savedPeer && savedPeer.recipient_id !== peer.id)
-        throw new Error("Изменился получатель Instagram-диалога.");
+        throw new HttpError("Изменился получатель Instagram-диалога.");
       db.prepare("INSERT OR IGNORE INTO instagram_threads VALUES(?,?)").run(
         id,
         peer.id,
@@ -447,9 +442,9 @@ export class InstagramIntegration {
     return this.archiveRunning;
   }
   private async performRecentImport(recoverySince?: string) {
-    if (this.closed) throw new Error("Подключение Instagram закрыто.");
+    if (this.closed) throw new HttpError("Подключение Instagram закрыто.");
     if (Date.now() < this.cooldown)
-      throw new Error("Meta ограничила запросы. Подождите минуту.");
+      throw new HttpError("Meta ограничила запросы. Подождите минуту.");
     if (!this.igId) await this.identify();
     const imported = new Set<string>();
     const cursors = new Set<string>();
@@ -461,7 +456,7 @@ export class InstagramIntegration {
         `${this.pageId}/conversations?platform=instagram&fields=id,updated_time&limit=${Math.min(10, RECENT_CHAT_LIMIT - (recoverySince ? scanned : imported.size))}${after ? "&after=" + encodeURIComponent(after) : ""}`,
       );
       if (!Array.isArray(result.data))
-        throw new Error("Meta не вернула список диалогов.");
+        throw new HttpError("Meta не вернула список диалогов.");
       scanned += result.data.length;
       const items = (result.data as Thread[]).filter(
         (item) =>
@@ -584,7 +579,7 @@ export class InstagramIntegration {
   }
   private async performSync() {
     if (Date.now() < this.cooldown)
-      throw new Error("Meta ограничила запросы. Подождите минуту.");
+      throw new HttpError("Meta ограничила запросы. Подождите минуту.");
     let importedThreads = 0;
     try {
       if (this.opts.receiveMode === "webhook") {
@@ -622,7 +617,7 @@ export class InstagramIntegration {
         }
         if (this.closed) return;
         if (!Array.isArray(result.data))
-          throw new Error("Meta не вернула список диалогов.");
+          throw new HttpError("Meta не вернула список диалогов.");
         for (const thread of result.data as Thread[]) {
           if (lastSync && Date.parse(thread.updated_time) < cutoff) continue;
           const detail = thread.messages
@@ -949,7 +944,7 @@ export class InstagramIntegration {
   async history(id: string) {
     const conv = this.store.conversation(id);
     if (conv.accountId !== this.accountId)
-      throw new Error("Неверный аккаунт Instagram.");
+      throw new HttpError("Неверный аккаунт Instagram.");
     if (!this.igId) await this.identify();
     const historyFields =
       this.opts.receiveMode === "webhook"
@@ -957,12 +952,8 @@ export class InstagramIntegration {
         : fields;
     let thread: Thread;
     if (conv.externalId.startsWith("webhook:")) {
-      const peer = this.store.db
-        .prepare(
-          "SELECT recipient_id FROM instagram_threads WHERE conversation_id=?",
-        )
-        .get(id) as { recipient_id: string } | undefined;
-      if (!peer) throw new Error("Получатель Instagram не найден.");
+      const peer = this.threadRecipient(id);
+      if (!peer) throw new HttpError("Получатель Instagram не найден.");
       const result = await this.request(
         `${this.pageId}/conversations?platform=instagram&user_id=${encodeURIComponent(peer.recipient_id)}&fields=${encodeURIComponent(historyFields)}&limit=1`,
       );
@@ -1001,9 +992,9 @@ export class InstagramIntegration {
       )
       .get(messageId, this.accountId) as { external_id: string } | undefined;
     if (!row || !Number.isInteger(index) || index < 0 || index > 99)
-      throw new Error("Вложение не найдено.");
+      throw new HttpError("Вложение не найдено.");
     if (range && !/^bytes=\d*-\d*$/.test(range))
-      throw new Error("Некорректный диапазон видео.");
+      throw new HttpError("Некорректный диапазон видео.");
     // Refresh expiring CDN URLs without exposing the page token to the browser.
     let fresh: ReturnType<typeof instagramMedia>[number] | undefined;
     try {
@@ -1031,7 +1022,8 @@ export class InstagramIntegration {
         }
       | undefined;
     const item = fresh ?? saved;
-    if (!item) throw new Error("Meta больше не предоставляет это вложение.");
+    if (!item)
+      throw new HttpError("Meta больше не предоставляет это вложение.");
     let candidateUrl = trustedInstagramMediaUrl(item.url);
     const mediaId = saved?.mediaId;
     if (mediaId && /^\d{1,32}$/.test(mediaId)) {
@@ -1054,7 +1046,7 @@ export class InstagramIntegration {
       }
     }
     if (!candidateUrl)
-      throw new Error("Meta больше не предоставляет это вложение.");
+      throw new HttpError("Meta больше не предоставляет это вложение.");
     let url: string = candidateUrl;
     let response: Response | undefined;
     for (let redirect = 0; redirect < 5; redirect++) {
@@ -1071,12 +1063,12 @@ export class InstagramIntegration {
       await response.body?.cancel();
       const next =
         location && trustedInstagramMediaUrl(new URL(location, url).href);
-      if (!next) throw new Error("Недоступный адрес вложения Instagram.");
+      if (!next) throw new HttpError("Недоступный адрес вложения Instagram.");
       url = next;
     }
     if (!response || ![200, 206].includes(response.status) || !response.body) {
       await response?.body?.cancel();
-      throw new Error("Не удалось загрузить вложение Instagram.");
+      throw new HttpError("Не удалось загрузить вложение Instagram.");
     }
     const mime = response.headers.get("content-type")?.split(";")[0] ?? "";
     if (
@@ -1096,20 +1088,20 @@ export class InstagramIntegration {
           : ["video/mp4", "video/webm", "video/quicktime"].includes(mime))
     ) {
       await response.body.cancel();
-      throw new Error("Формат вложения не поддерживается.");
+      throw new HttpError("Формат вложения не поддерживается.");
     }
     const maximum =
       item.kind === "image" ? 25 * 1024 * 1024 : 150 * 1024 * 1024;
     if (Number(response.headers.get("content-length")) > maximum) {
       await response.body.cancel();
-      throw new Error("Вложение слишком большое для просмотра.");
+      throw new HttpError("Вложение слишком большое для просмотра.");
     }
     const body = response.body;
     async function* bounded() {
       let total = 0;
       for await (const chunk of body as any) {
         total += chunk.length;
-        if (total > maximum) throw new Error("Превышен размер вложения");
+        if (total > maximum) throw new HttpError("Превышен размер вложения");
         yield chunk;
       }
     }
@@ -1124,12 +1116,8 @@ export class InstagramIntegration {
   async profilePhoto(conversationId: string): Promise<Buffer | null> {
     const c = this.store.conversation(conversationId);
     if (c.accountId !== this.accountId)
-      throw new Error("Неверный аккаунт Instagram");
-    const peer = this.store.db
-      .prepare(
-        "SELECT recipient_id FROM instagram_threads WHERE conversation_id=?",
-      )
-      .get(conversationId) as { recipient_id: string } | undefined;
+      throw new HttpError("Неверный аккаунт Instagram");
+    const peer = this.threadRecipient(conversationId);
     if (!peer || this.closed) return null;
     const profile = await this.request(
       `${encodeURIComponent(peer.recipient_id)}?fields=profile_pic`,
@@ -1153,7 +1141,7 @@ export class InstagramIntegration {
     for await (const chunk of response.body as any) {
       size += chunk.length;
       if (size > 2 * 1024 * 1024)
-        throw new Error("Фото профиля слишком большое");
+        throw new HttpError("Фото профиля слишком большое");
       chunks.push(Buffer.from(chunk));
     }
     return Buffer.concat(chunks);
@@ -1164,7 +1152,7 @@ export class InstagramIntegration {
   async markSeen(conversationId: string): Promise<void> {
     const conv = this.store.conversation(conversationId);
     if (conv.accountId !== this.accountId)
-      throw new Error("Неверный аккаунт Instagram.");
+      throw new HttpError("Неверный аккаунт Instagram.");
     const existing = this.seenRequests.get(conversationId);
     if (existing) return existing;
     const task = (async () => {
@@ -1173,13 +1161,9 @@ export class InstagramIntegration {
         !this.pageId ||
         this.store.account(this.accountId).state !== "connected"
       )
-        throw new Error("Instagram не подключён для отметки прочтения.");
-      const peer = this.store.db
-        .prepare(
-          "SELECT recipient_id FROM instagram_threads WHERE conversation_id=?",
-        )
-        .get(conversationId) as { recipient_id: string } | undefined;
-      if (!peer) throw new Error("Получатель Instagram не найден.");
+        throw new HttpError("Instagram не подключён для отметки прочтения.");
+      const peer = this.threadRecipient(conversationId);
+      if (!peer) throw new HttpError("Получатель Instagram не найден.");
       await this.request(`${encodeURIComponent(this.pageId)}/messages`, {
         recipient: { id: peer.recipient_id },
         sender_action: "mark_seen",
@@ -1194,14 +1178,17 @@ export class InstagramIntegration {
     }
   }
 
-  private recipient(m: Message) {
-    if (this.store.conversation(m.conversationId).accountId !== this.accountId)
-      throw new SendFailure("Неверный аккаунт отправки.");
-    const peer = this.store.db
+  private threadRecipient(conversationId: string) {
+    return this.store.db
       .prepare(
         "SELECT recipient_id FROM instagram_threads WHERE conversation_id=?",
       )
-      .get(m.conversationId) as { recipient_id: string } | undefined;
+      .get(conversationId) as { recipient_id: string } | undefined;
+  }
+  private recipient(m: Message) {
+    if (this.store.conversation(m.conversationId).accountId !== this.accountId)
+      throw new SendFailure("Неверный аккаунт отправки.");
+    const peer = this.threadRecipient(m.conversationId);
     if (!peer) throw new SendFailure("Получатель Instagram не найден.");
     return peer.recipient_id;
   }
@@ -1216,17 +1203,7 @@ export class InstagramIntegration {
       replyWindowSeconds: 86400,
       idempotency: false,
     },
-    connectionState: (a) => a.state,
     normalizeIncoming: new DemoAdapter().normalizeIncoming,
-    loadDialogs: async () => {
-      await this.sync();
-      return [];
-    },
-    loadHistory: async () => [],
-    reconnectAndSync: async () => {
-      await this.sync();
-      return [];
-    },
     validateReply: (a, m) => {
       if (a.id !== this.accountId || a.state !== "connected" || !this.pageId)
         throw new SendFailure("Instagram не подключён.");
@@ -1336,7 +1313,7 @@ export class InstagramIntegration {
           );
           const data = (await response.json()) as any;
           if (!response.ok || !data.attachment_id)
-            throw new Error("Upload rejected");
+            throw new HttpError("Upload rejected");
           message = {
             attachment: {
               type: "video",
@@ -1406,6 +1383,7 @@ export class InstagramIntegration {
   };
   async close() {
     this.closed = true;
+    this.store.unregisterAdapter(this.accountId, this.adapter);
     clearTimeout(this.timer);
     this.controller.abort();
     await this.running?.catch(() => {});

@@ -294,6 +294,9 @@ export function registerArchiveFiles(
         `${disposition}; filename*=UTF-8''${encodeURIComponent(filename).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase())}`,
       );
     if (!inline) reply.type("application/octet-stream");
+    const release = video.lease(file);
+    reply.raw.once("finish", release);
+    reply.raw.once("close", release);
     return reply.sendFile(path.basename(file), path.dirname(file), {
       cacheControl: false,
       acceptRanges: true,

@@ -1,10 +1,14 @@
-// Meta can wrap the same IGMessageID differently in history and webhook payloads.
-export function instagramMessageKey(id: string) {
+function decodedInstagramId(id: string) {
   const base64 = id.replace(
     /Z([ABCD])/g,
     (_match, code: string) => ({ A: "Z", B: "+", C: "/", D: "=" })[code]!,
   );
-  const decoded = Buffer.from(base64, "base64").toString("utf8");
+  return Buffer.from(base64, "base64").toString("utf8");
+}
+
+// Meta can wrap the same IGMessageID differently in history and webhook payloads.
+export function instagramMessageKey(id: string) {
+  const decoded = decodedInstagramId(id);
   return (
     decoded.match(/^(?:new_)?ig_dm_item:1:(IGMessageID:\d+:\d+:\d+)$/)?.[1] ??
     id
@@ -14,11 +18,7 @@ export function instagramMessageKey(id: string) {
 // Webhook envelopes use new_ig_dm_item, which Graph GET does not accept.
 // Keep opaque IDs untouched; convert only this exact known envelope.
 export function instagramGraphMessageId(id: string) {
-  const base64 = id.replace(
-    /Z([ABCD])/g,
-    (_match, code: string) => ({ A: "Z", B: "+", C: "/", D: "=" })[code]!,
-  );
-  const decoded = Buffer.from(base64, "base64").toString("utf8");
+  const decoded = decodedInstagramId(id);
   if (!/^new_ig_dm_item:1:IGMessageID:\d+:\d+:\d+$/.test(decoded)) return id;
   return Buffer.from(decoded.slice(4))
     .toString("base64")

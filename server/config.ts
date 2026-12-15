@@ -5,6 +5,7 @@ loadEnv({ path: ".env.instagram.mangastore", quiet: true });
 loadEnv({ path: ".env.instagram.seller", quiet: true });
 import path from "node:path";
 import type { Mode } from "../shared/types.js";
+import { integerSetting, publicBaseSetting } from "./config-validation.js";
 const mode = process.env.APP_MODE ?? "demo";
 if (mode !== "demo" && mode !== "real")
   throw new Error("APP_MODE must be demo or real");
@@ -55,7 +56,11 @@ export const config = {
     subject: process.env.VAPID_SUBJECT,
   },
   telegram: {
-    apiId: Number(process.env.TELEGRAM_API_ID ?? 0),
+    apiId: integerSetting(
+      "TELEGRAM_API_ID",
+      process.env.TELEGRAM_API_ID || undefined,
+      0,
+    ),
     apiHash: process.env.TELEGRAM_API_HASH ?? "",
     encryptionKey: process.env.INTEGRATION_ENCRYPTION_KEY ?? "",
   },
@@ -72,8 +77,7 @@ export const config = {
     appSecret: process.env.META_SELLER_APP_SECRET ?? "",
   },
   host: process.env.HOST ?? "127.0.0.1",
-  port: Number(process.env.PORT ?? 3001),
+  port: integerSetting("PORT", process.env.PORT, 3001, 65535),
   dataDir: path.resolve(process.env.DATA_DIR ?? "data"),
-  publicBaseUrl: process.env.PUBLIC_BASE_URL ?? "",
-  oauthCallbackUrl: process.env.OAUTH_CALLBACK_URL ?? "",
+  publicBaseUrl: publicBaseSetting(process.env.PUBLIC_BASE_URL),
 };

@@ -1,3 +1,4 @@
+import { HttpError } from "./http-error.js";
 import { Api } from "teleproto";
 import type { Attachment } from "../shared/types.js";
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
@@ -51,7 +52,7 @@ export function imageMime(bytes: Buffer) {
     bytes.toString("ascii", 8, 12) === "WEBP"
   )
     return "image/webp";
-  throw new Error("Telegram вернул неподдерживаемый формат изображения.");
+  throw new HttpError("Telegram вернул неподдерживаемый формат изображения.");
 }
 
 export const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
@@ -79,7 +80,7 @@ export function videoInfo(
 export function videoMime(bytes: Buffer) {
   if (bytes.length >= 12 && bytes.toString("ascii", 4, 8) === "ftyp")
     return "video/mp4";
-  throw new Error("Telegram вернул неподдерживаемый формат видео.");
+  throw new HttpError("Telegram вернул неподдерживаемый формат видео.");
 }
 
 export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
@@ -129,5 +130,5 @@ export function documentMime(bytes: Buffer) {
     bytes.subarray(0, 1024).includes(Buffer.from("application/epub+zip"))
   )
     return "application/epub+zip";
-  throw new Error("Telegram вернул файл, не являющийся PDF или EPUB.");
+  throw new HttpError("Telegram вернул файл, не являющийся PDF или EPUB.");
 }

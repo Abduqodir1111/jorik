@@ -76,4 +76,28 @@ done
 /usr/bin/curl --fail --silent --show-error https://inbox.storebooks.uz/build-info.json | python3 -c 'import json,sys;assert json.load(sys.stdin)["revision"]==sys.argv[1]' "$sha"
 printf '%s\n' "$sha" > "$work/current-revision"
 switched=0
+# Rotation runs only after all health/data/revision checks. It is scoped to
+# managed Jorik release tags and CI backups and cannot roll back a good deploy.
+python3 - "$base" <<'PY' || echo 'Warning: Jorik CI rotation was incomplete'
+import pathlib,re,shutil,subprocess,sys
+docker='/usr/local/bin/docker'
+def output(*args): return subprocess.check_output([docker,*args],text=True).strip()
+current=output('inspect','--format','{{.Image}}','jorik')
+rows=[line.split() for line in output('images','--no-trunc','--format','{{.Repository}}:{{.Tag}} {{.ID}}','jorik').splitlines()]
+rollback=sorted([(tag,ident) for tag,ident in rows if re.fullmatch(r'jorik:rollback-ci-\d{8}-\d{6}',tag)],reverse=True)
+protected={current}
+previous=set()
+for tag,ident in rollback:
+    if ident!=current: previous.add(ident)
+    if len(previous)==3: break
+protected.update(previous)
+for tag,ident in rows:
+    if ident in protected: continue
+    if re.fullmatch(r'jorik:(?:rollback-ci-\d{8}-\d{6}|git-[a-f0-9]{40})',tag):
+        subprocess.run([docker,'image','rm',tag],check=False)
+root=pathlib.Path(sys.argv[1]).resolve()/'backups'
+backups=sorted([p for p in root.iterdir() if not p.is_symlink() and p.is_dir() and re.fullmatch(r'ci-\d{8}-\d{6}-[a-f0-9]{40}',p.name)],reverse=True)
+for backup in backups[10:]:
+    if backup.resolve().parent==root: shutil.rmtree(backup)
+PY
 echo "JORIK_DEPLOY_OK revision=$sha backup=$backup"

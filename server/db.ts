@@ -12,6 +12,12 @@ export function openDb(dataDir: string, mode: Mode) {
   const db = new Database(file);
   fs.chmodSync(file, 0o600);
   db.pragma("journal_mode = WAL");
+  // Retain durable acknowledgements across a NAS power loss.
+  db.pragma("synchronous = FULL");
+  db.pragma("cache_size = -8000");
+  db.pragma("temp_store = FILE");
+  // Limits retained WAL size after a checkpoint, not its peak while busy.
+  db.pragma("journal_size_limit = 16777216");
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");
   // SQLite's built-in lower() only handles ASCII. Keep substring search

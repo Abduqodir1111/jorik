@@ -1,3 +1,5 @@
+import { createSemaphore } from "./semaphore.js";
+import { HttpError } from "./http-error.js";
 import { sendTelegramArchive } from "./telegram-archive-media.js";
 import { gunzipSync } from "node:zlib";
 import {
@@ -125,9 +127,7 @@ export class TelegramIntegration {
         "UPDATE accounts SET state='unconfigured',adapter='telegram-mtproto',error='Войдите в Telegram' WHERE id=?",
       )
       .run(this.accountId);
-    const fallback = store.resolveAdapter;
-    store.resolveAdapter = (a) =>
-      a.mode === "real" && a.id === this.accountId ? this.adapter : fallback(a);
+    store.registerAdapter(this.accountId, this.adapter);
   }
   get ready() {
     return (
@@ -323,13 +323,13 @@ export class TelegramIntegration {
   }
   async start(phone: string, owner: string) {
     if (!this.ready)
-      throw new Error(
+      throw new HttpError(
         "Заполните TELEGRAM_API_ID, TELEGRAM_API_HASH и ключ шифрования на сервере.",
       );
-    if (this.authenticated) throw new Error("Аккаунт уже подключён.");
-    if (this.loginBusy) throw new Error("Запрос входа уже выполняется.");
+    if (this.authenticated) throw new HttpError("Аккаунт уже подключён.");
+    if (this.loginBusy) throw new HttpError("Запрос входа уже выполняется.");
     if (this.recovery)
-      throw new Error(
+      throw new HttpError(
         "Восстанавливаем соединение. Дождитесь завершения попытки.",
       );
     clearTimeout(this.poll);
@@ -342,7 +342,7 @@ export class TelegramIntegration {
       await c.connect();
       const sent = await c.sendCode(this.credentials(), phone);
       if (sent.emailRequired || sent.emailCodeSent)
-        throw new Error("EMAIL_FLOW_REQUIRED");
+        throw new HttpError("EMAIL_FLOW_REQUIRED");
       this.phone = phone;
       this.phoneCodeHash = sent.phoneCodeHash;
       this.loginOwner = owner;
@@ -370,18 +370,18 @@ export class TelegramIntegration {
           ? "Telegram запросил дополнительную проверку email. Этот способ входа пока не поддержан; сообщите об этом, не передавая код."
           : safeTelegramError(e);
       this.stage = "phone";
-      throw new Error(this.error);
+      throw new HttpError(this.error);
     } finally {
       this.loginBusy = false;
     }
     return this.status();
   }
   async verify(value: string, owner: string, password = false) {
-    if (this.loginBusy) throw new Error("Проверка уже выполняется.");
+    if (this.loginBusy) throw new HttpError("Проверка уже выполняется.");
     if (owner !== this.loginOwner || !this.phoneCodeHash || !this.client)
-      throw new Error("Начните вход с номера телефона в этом окне.");
+      throw new HttpError("Начните вход с номера телефона в этом окне.");
     if (this.stage !== (password ? "password" : "code"))
-      throw new Error("Этот этап входа уже завершён.");
+      throw new HttpError("Этот этап входа уже завершён.");
     this.loginBusy = true;
     this.error = null;
     try {
@@ -401,7 +401,7 @@ export class TelegramIntegration {
           }),
         );
         if (result instanceof Api.auth.AuthorizationSignUpRequired)
-          throw new Error("SIGNUP_NOT_SUPPORTED");
+          throw new HttpError("SIGNUP_NOT_SUPPORTED");
       }
       await this.finishLogin();
     } catch (e) {
@@ -418,7 +418,7 @@ export class TelegramIntegration {
             : e instanceof Error && e.message === "ACCOUNT_IDENTITY_MISMATCH"
               ? "Telegram 1 закреплён за другим аккаунтом. Войдите в прежний аккаунт, чтобы не смешать переписку."
               : safeTelegramError(e);
-        throw new Error(this.error);
+        throw new HttpError(this.error);
       }
     } finally {
       this.loginBusy = false;
@@ -430,12 +430,12 @@ export class TelegramIntegration {
     const c = this.client!;
     const me = await c.getMe();
     if (!(me instanceof Api.User) || me.bot)
-      throw new Error("Нужен личный аккаунт");
+      throw new HttpError("Нужен личный аккаунт");
     const identity = this.store.db
       .prepare("SELECT user_id FROM telegram_sessions WHERE account_id=?")
       .get(this.accountId) as { user_id: string | null } | undefined;
     if (identity?.user_id && identity.user_id !== me.id.toString())
-      throw new Error("ACCOUNT_IDENTITY_MISMATCH");
+      throw new HttpError("ACCOUNT_IDENTITY_MISMATCH");
     const session = (c.session as StringSession).save();
     this.store.db
       .prepare(
@@ -490,10 +490,10 @@ export class TelegramIntegration {
   sync(): Promise<void> {
     if (this.recovery) return this.recovery;
     if (this.closed)
-      return Promise.reject(new Error("Подключение Telegram закрыто."));
+      return Promise.reject(new HttpError("Подключение Telegram закрыто."));
     if (this.recoveryStopped)
       return Promise.reject(
-        new Error(this.error || "Выполните вход в Telegram заново."),
+        new HttpError(this.error || "Выполните вход в Telegram заново."),
       );
     clearTimeout(this.poll);
     this.nextRecoveryAt = null;
@@ -515,7 +515,7 @@ export class TelegramIntegration {
       if (Date.now() < this.cooldownUntil) {
         this.scheduleRecovery(this.cooldownUntil - Date.now());
         throw Object.assign(
-          new Error("Дождитесь завершения ограничения Telegram."),
+          new HttpError("Дождитесь завершения ограничения Telegram."),
           { seconds: (this.cooldownUntil - Date.now()) / 1000 },
         );
       }
@@ -662,7 +662,7 @@ export class TelegramIntegration {
   async markSeen(conversationId: string, messageId: string): Promise<void> {
     const conv = this.store.conversation(conversationId);
     if (conv.accountId !== this.accountId)
-      throw new Error("Неверный аккаунт Telegram");
+      throw new HttpError("Неверный аккаунт Telegram");
     const row = this.store.db
       .prepare(
         "SELECT external_id FROM messages WHERE id=? AND conversation_id=? AND direction='in' AND deleted_at IS NULL",
@@ -676,12 +676,12 @@ export class TelegramIntegration {
       maxId <= 0 ||
       maxId > 2147483647
     )
-      throw new Error("Сообщение для прочтения Telegram не найдено");
+      throw new HttpError("Сообщение для прочтения Telegram не найдено");
     const key = `${conversationId}:${maxId}`;
     const existing = this.seenRequests.get(key);
     if (existing) return existing;
     if (!this.authenticated || !this.client?.connected || this.closed)
-      throw new Error("Telegram не подключён для отметки прочтения.");
+      throw new HttpError("Telegram не подключён для отметки прочтения.");
     const task = (async () => {
       try {
         await this.client!.invoke(
@@ -692,7 +692,7 @@ export class TelegramIntegration {
         );
         this.markInboxRead(conv.externalId, maxId);
       } catch (error) {
-        throw new Error(safeTelegramError(error));
+        throw new HttpError(safeTelegramError(error));
       }
     })();
     this.seenRequests.set(key, task);
@@ -706,7 +706,7 @@ export class TelegramIntegration {
   async profilePhoto(conversationId: string): Promise<Buffer | null> {
     const c = this.store.conversation(conversationId);
     if (c.accountId !== this.accountId)
-      throw new Error("Неверный аккаунт Telegram");
+      throw new HttpError("Неверный аккаунт Telegram");
     if (!this.authenticated || !this.client?.connected) return null;
     const photo = await this.client.downloadProfilePhoto(
       this.peer(c.externalId),
@@ -962,7 +962,7 @@ export class TelegramIntegration {
       !this.authenticated ||
       !this.client?.connected
     )
-      throw new Error("Сообщение или подключение Telegram недоступно.");
+      throw new HttpError("Сообщение или подключение Telegram недоступно.");
     return row;
   }
   private actionLocks = new Set<string>();
@@ -973,17 +973,17 @@ export class TelegramIntegration {
       row.status !== "sent" ||
       JSON.parse(row.attachments).length
     )
-      throw new Error(
+      throw new HttpError(
         "Редактировать можно только отправленный текст Telegram.",
       );
     if (row.text !== expectedText)
-      throw new Error(
+      throw new HttpError(
         "Сообщение уже изменилось. Откройте редактирование заново.",
       );
     if (text === row.text)
       return this.store.message(row.conversation_id, messageId)!;
     if (this.actionLocks.has(messageId))
-      throw new Error("Операция с сообщением уже выполняется.");
+      throw new HttpError("Операция с сообщением уже выполняется.");
     this.actionLocks.add(messageId);
     try {
       const result = await this.client!.invoke(
@@ -1013,7 +1013,7 @@ export class TelegramIntegration {
       this.store.publishMessage(messageId, row.conversation_id);
       return this.store.message(row.conversation_id, messageId)!;
     } catch (e) {
-      throw new Error(safeTelegramError(e));
+      throw new HttpError(safeTelegramError(e));
     } finally {
       this.actionLocks.delete(messageId);
     }
@@ -1021,11 +1021,11 @@ export class TelegramIntegration {
   async deleteMessage(messageId: string) {
     const row = this.actionTarget(messageId);
     if (row.direction !== "out" || row.status !== "sent")
-      throw new Error(
+      throw new HttpError(
         "Удалить можно только своё отправленное сообщение Telegram.",
       );
     if (this.actionLocks.has(messageId))
-      throw new Error("Операция с сообщением уже выполняется.");
+      throw new HttpError("Операция с сообщением уже выполняется.");
     this.actionLocks.add(messageId);
     try {
       await this.client!.invoke(
@@ -1044,7 +1044,7 @@ export class TelegramIntegration {
         preview: this.store.conversation(row.conversation_id).preview,
       };
     } catch (e) {
-      throw new Error(safeTelegramError(e));
+      throw new HttpError(safeTelegramError(e));
     } finally {
       this.actionLocks.delete(messageId);
     }
@@ -1070,7 +1070,7 @@ export class TelegramIntegration {
       }
       return this.store.message(row.conversation_id, messageId)!;
     } catch (e) {
-      throw new Error(safeTelegramError(e));
+      throw new HttpError(safeTelegramError(e));
     }
   }
   private richRequests = new Map<
@@ -1086,15 +1086,11 @@ export class TelegramIntegration {
     const current = this.richRequests.get(key);
     if (current) return current;
     const task = (async () => {
-      if (this.mediaActive >= 3)
-        await new Promise<void>((resolve) => this.mediaWaiting.push(resolve));
-      else this.mediaActive++;
+      const release = await this.mediaSlot();
       try {
         return await this.loadSpecialMedia(messageId, compatible);
       } finally {
-        const next = this.mediaWaiting.shift();
-        if (next) next();
-        else this.mediaActive--;
+        release();
       }
     })();
     this.richRequests.set(key, task);
@@ -1117,7 +1113,7 @@ export class TelegramIntegration {
         (a) => a.kind === "voice" || a.kind === "sticker",
       );
     if (!row || !att || !this.opts.attachmentDir)
-      throw new Error("Вложение не найдено");
+      throw new HttpError("Вложение не найдено");
     const dir = this.opts.attachmentDir;
     const file = path.join(
       dir,
@@ -1132,7 +1128,7 @@ export class TelegramIntegration {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
       if (!this.authenticated || !this.client?.connected)
-        throw new Error("Нет подключения к Telegram");
+        throw new HttpError("Нет подключения к Telegram");
       const m = (
         await this.client.getMessages(this.peer(row.peer_id), {
           ids: [Number(row.external_id)],
@@ -1146,7 +1142,7 @@ export class TelegramIntegration {
         info.size > RICH_MEDIA_LIMIT ||
         (info.duration || 0) > 1800
       )
-        throw new Error("Вложение недоступно или больше 20 МБ");
+        throw new HttpError("Вложение недоступно или больше 20 МБ");
       const data = await this.client.downloadMedia(m, {
         signal: AbortSignal.timeout(60000),
         progressCallback: (got, total) => {
@@ -1154,7 +1150,7 @@ export class TelegramIntegration {
             Number(got) > RICH_MEDIA_LIMIT ||
             Number(total) > RICH_MEDIA_LIMIT
           )
-            throw new Error("Вложение больше 20 МБ");
+            throw new HttpError("Вложение больше 20 МБ");
         },
       });
       if (
@@ -1162,7 +1158,7 @@ export class TelegramIntegration {
         !data.length ||
         data.length > RICH_MEDIA_LIMIT
       )
-        throw new Error("Вложение недоступно");
+        throw new HttpError("Вложение недоступно");
       bytes = data;
       await fs.mkdir(dir, { recursive: true, mode: 0o700 });
       const tmp = file + "." + randomUUID() + ".tmp";
@@ -1186,7 +1182,7 @@ export class TelegramIntegration {
         ) ||
         (animation.fonts?.list || []).some((f: { fPath?: string }) => f.fPath)
       )
-        throw new Error("Неподдерживаемый стикер");
+        throw new HttpError("Неподдерживаемый стикер");
       return {
         bytes: Buffer.from(JSON.stringify(animation)),
         mime: "application/json",
@@ -1206,18 +1202,13 @@ export class TelegramIntegration {
     return { bytes, mime: att.mime };
   }
   private photos = new Map<string, Promise<{ bytes: Buffer; mime: string }>>();
-  private mediaActive = 0;
-  private mediaWaiting: (() => void)[] = [];
+  private readonly mediaSlot = createSemaphore(3, 30000);
   private async queuedPhoto(messageId: string, video: boolean | "document") {
-    if (this.mediaActive >= 3)
-      await new Promise<void>((resolve) => this.mediaWaiting.push(resolve));
-    else this.mediaActive++;
+    const release = await this.mediaSlot();
     try {
       return await this.downloadPhoto(messageId, video);
     } finally {
-      const next = this.mediaWaiting.shift();
-      if (next) next();
-      else this.mediaActive--;
+      release();
     }
   }
   async photo(
@@ -1246,22 +1237,18 @@ export class TelegramIntegration {
     const existing = this.fileRequests.get(key);
     if (existing) return existing;
     const task = (async () => {
-      if (this.mediaActive >= 3)
-        await new Promise<void>((r) => this.mediaWaiting.push(r));
-      else this.mediaActive++;
+      const release = await this.mediaSlot();
       try {
         return await this.downloadPhoto(messageId, video, true);
       } finally {
-        const next = this.mediaWaiting.shift();
-        if (next) next();
-        else this.mediaActive--;
+        release();
       }
     })();
     this.fileRequests.set(key, task);
     try {
       return await task;
     } finally {
-      this.fileRequests.delete(key);
+      if (this.fileRequests.get(key) === task) this.fileRequests.delete(key);
     }
   }
   private downloadPhoto(
@@ -1304,9 +1291,9 @@ export class TelegramIntegration {
           (video === "document" ? "file" : video ? "video" : "image"),
       )
     )
-      throw new Error("Фото или видеозапись не найдена в этом аккаунте.");
+      throw new HttpError("Фото или видеозапись не найдена в этом аккаунте.");
     const dir = this.opts.attachmentDir;
-    if (!dir) throw new Error("Не настроено локальное хранение вложений.");
+    if (!dir) throw new HttpError("Не настроено локальное хранение вложений.");
     const file = path.join(
       dir,
       "telegram-" +
@@ -1323,7 +1310,7 @@ export class TelegramIntegration {
         !stat.size ||
         stat.size > limit
       )
-        throw new Error("Некорректное вложение");
+        throw new HttpError("Некорректное вложение");
       const handle = await fs.open(target, "r");
       try {
         const header = Buffer.alloc(1024),
@@ -1345,7 +1332,7 @@ export class TelegramIntegration {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
     if (!this.authenticated || !this.client?.connected)
-      throw new Error(
+      throw new HttpError(
         "Для первой загрузки вложения нужно соединение с Telegram.",
       );
     try {
@@ -1354,15 +1341,15 @@ export class TelegramIntegration {
       });
       const message = messages[0];
       if (!(message instanceof Api.Message))
-        throw new Error("PHOTO_UNAVAILABLE");
+        throw new HttpError("PHOTO_UNAVAILABLE");
       const info =
         video === "document"
           ? documentInfo(message)
           : video
             ? videoInfo(message)
             : photoInfo(message);
-      if (!info) throw new Error("PHOTO_UNAVAILABLE");
-      if (info.size > limit) throw new Error("PHOTO_TOO_LARGE");
+      if (!info) throw new HttpError("PHOTO_UNAVAILABLE");
+      if (info.size > limit) throw new HttpError("PHOTO_TOO_LARGE");
       if (fileOnly) {
         await fs.mkdir(dir, { recursive: true, mode: 0o700 });
         const temporary = file + "." + randomUUID() + ".tmp";
@@ -1375,7 +1362,7 @@ export class TelegramIntegration {
             signal: AbortSignal.timeout(video ? 180000 : 60000),
             progressCallback: (received, total) => {
               if (Number(received) > limit || Number(total) > limit)
-                throw new Error("PHOTO_TOO_LARGE");
+                throw new HttpError("PHOTO_TOO_LARGE");
             },
           });
           const result = await fileResult(temporary);
@@ -1390,12 +1377,12 @@ export class TelegramIntegration {
         signal: AbortSignal.timeout(video ? 180000 : 60000),
         progressCallback: (received, total) => {
           if (Number(received) > limit || Number(total) > limit)
-            throw new Error("PHOTO_TOO_LARGE");
+            throw new HttpError("PHOTO_TOO_LARGE");
         },
       });
       if (!Buffer.isBuffer(bytes) || !bytes.length)
-        throw new Error("PHOTO_UNAVAILABLE");
-      if (bytes.length > limit) throw new Error("PHOTO_TOO_LARGE");
+        throw new HttpError("PHOTO_UNAVAILABLE");
+      if (bytes.length > limit) throw new HttpError("PHOTO_TOO_LARGE");
       const mime = mimeOf(bytes);
       await fs.mkdir(dir, { recursive: true, mode: 0o700 });
       const temporary = file + "." + randomUUID() + ".tmp";
@@ -1408,14 +1395,14 @@ export class TelegramIntegration {
       return { bytes, mime };
     } catch (e) {
       if (e instanceof Error && e.message === "PHOTO_TOO_LARGE")
-        throw new Error(
+        throw new HttpError(
           `Вложение больше ${limit / 1024 / 1024} МБ. Откройте оригинал в Telegram.`,
         );
       if (e instanceof Error && e.message === "PHOTO_UNAVAILABLE")
-        throw new Error(
+        throw new HttpError(
           "Вложение удалено, недоступно или имеет таймер самоуничтожения.",
         );
-      throw new Error(
+      throw new HttpError(
         "Не удалось загрузить вложение из Telegram. Проверьте подключение и нажмите «Повторить».",
       );
     }
@@ -1546,10 +1533,10 @@ export class TelegramIntegration {
   }
   private async syncConnected() {
     if (!this.authenticated || this.closed)
-      throw new Error("Сначала войдите в Telegram.");
+      throw new HttpError("Сначала войдите в Telegram.");
     if (this.syncing) return;
     if (Date.now() < this.cooldownUntil)
-      throw new Error("Дождитесь завершения ограничения Telegram.");
+      throw new HttpError("Дождитесь завершения ограничения Telegram.");
     this.syncing = true;
     this.changed();
     try {
@@ -1590,7 +1577,7 @@ export class TelegramIntegration {
   async history(id: string) {
     const conv = this.store.conversation(id);
     if (conv.accountId !== this.accountId || !this.authenticated)
-      throw new Error("Этот диалог не относится к подключённому Telegram.");
+      throw new HttpError("Этот диалог не относится к подключённому Telegram.");
     try {
       const ms = await this.client!.getMessages(this.peer(conv.externalId), {
         limit: 30,
@@ -1598,7 +1585,7 @@ export class TelegramIntegration {
       for (const m of [...ms].reverse()) await this.importMessage(m, false);
       return this.store.messages(id);
     } catch (e) {
-      throw new Error(safeTelegramError(e));
+      throw new HttpError(safeTelegramError(e));
     }
   }
   readonly adapter: Adapter = {
@@ -1612,23 +1599,7 @@ export class TelegramIntegration {
       replyWindowSeconds: null,
       idempotency: true,
     },
-    connectionState: (a) => a.state,
     normalizeIncoming: (p) => new DemoAdapter().normalizeIncoming(p),
-    loadDialogs: async () => {
-      await this.sync();
-      return [];
-    },
-    loadHistory: async (_a, id) => {
-      const c = this.store
-        .conversations()
-        .find((c) => c.accountId === this.accountId && c.externalId === id);
-      if (c) await this.history(c.id);
-      return [];
-    },
-    reconnectAndSync: async () => {
-      await this.sync();
-      return [];
-    },
     validateReply: (a, m) => {
       if (
         !this.authenticated ||
@@ -1715,11 +1686,10 @@ export class TelegramIntegration {
               },
             );
             return { externalId: String(sent.id) };
-          } catch {
-            throw new SendFailure(
-              "Нет подтверждения отправки изображения. Проверьте Telegram перед повторной отправкой.",
-              true,
-            );
+          } catch (error) {
+            // The outer handler distinguishes an explicit RPC rejection from
+            // an ambiguous transport failure; never hide FLOOD_WAIT here.
+            throw error;
           }
         }
         const result = await this.client!.invoke(
@@ -1786,6 +1756,7 @@ export class TelegramIntegration {
   };
   async close() {
     this.closed = true;
+    this.store.unregisterAdapter(this.accountId, this.adapter);
     clearTimeout(this.poll);
     this.nextRecoveryAt = null;
     clearTimeout(this.expiry);

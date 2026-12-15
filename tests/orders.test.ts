@@ -295,9 +295,74 @@ test("Manual store attribution, additional-phone history and deleted order retri
       payload,
     });
     assert.equal(replay.statusCode, 409);
-    assert.equal(ctx.db.prepare("SELECT count(*) AS n FROM orders").get()!.n, 0);
+    assert.equal(
+      ctx.db.prepare("SELECT count(*) AS n FROM orders").get()!.n,
+      0,
+    );
   } finally {
     await ctx.app.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Order browsing paginates and filters without truncating export or phone history", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jorik-order-browse-"));
+  const { app, db } = await createApp({
+    dataDir: dir,
+    mode: "demo",
+    localAccess: true,
+    worker: false,
+  });
+  try {
+    for (let i = 0; i < 55; i++) {
+      const response = await app.inject({
+        url: "/api/orders",
+        method: "POST",
+        payload: {
+          ...base,
+          client: `Клиент ${i}`,
+          items: i === 54 ? "Особенная книга" : "Книга",
+          storeId: i === 54 ? "MANGASTORE" : "STOREBOOKS",
+          deliveryType: i === 54 ? "pickup" : "delivery",
+        },
+      });
+      assert.equal(response.statusCode, 201);
+    }
+    const page = (await app.inject("/api/orders/browse")).json();
+    assert.equal(page.total, 55);
+    assert.equal(page.items.length, 50);
+    const next = (await app.inject("/api/orders/browse?offset=50")).json();
+    assert.equal(next.items.length, 5);
+    assert.equal(
+      new Set([...page.items, ...next.items].map((o) => o.id)).size,
+      55,
+    );
+    const filtered = (
+      await app.inject(
+        "/api/orders/browse?q=" +
+          encodeURIComponent("особенная") +
+          "&source=MANGASTORE&type=pickup",
+      )
+    ).json();
+    assert.equal(filtered.total, 1);
+    assert.equal(filtered.items[0].client, "Клиент 54");
+    const exported = (
+      await app.inject(
+        "/api/orders/export?startDate=2026-11-02&endDate=2026-11-02&scope=all",
+      )
+    ).json();
+    assert.equal(exported.length, 55);
+    assert.equal(
+      (await app.inject("/api/orders?phone=%2B998901234567")).json().length,
+      55,
+    );
+    assert.equal(
+      (await app.inject("/api/orders/browse?offset=-1")).statusCode,
+      400,
+    );
+    assert.equal(db.pragma("integrity_check", { simple: true }), "ok");
+  } finally {
+    await app.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
