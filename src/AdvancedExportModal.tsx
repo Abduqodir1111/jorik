@@ -1,3 +1,4 @@
+import { useModalFocus } from "./use-modal-focus";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { localDate, type Order } from "../shared/orders";
@@ -19,11 +20,10 @@ export default function AdvancedExportModal({
     }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  useModalFocus(dialog);
   useEffect(() => {
-    dialog.current?.showModal();
     return () => {
       controller.current?.abort();
-      dialog.current?.close();
     };
   }, []);
   async function generate() {
@@ -62,6 +62,9 @@ export default function AdvancedExportModal({
       className="advanced-export"
       aria-labelledby="advanced-export-title"
       onCancel={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
     >
       <header>
         <h2 id="advanced-export-title">Расширенный экспорт</h2>
@@ -88,7 +91,14 @@ export default function AdvancedExportModal({
             value={filter.startDate}
             disabled={busy}
             onChange={(e) =>
-              setFilter({ ...filter, startDate: e.target.value })
+              setFilter({
+                ...filter,
+                startDate: e.target.value,
+                endDate:
+                  filter.endDate < e.target.value
+                    ? e.target.value
+                    : filter.endDate,
+              })
             }
           />
         </label>

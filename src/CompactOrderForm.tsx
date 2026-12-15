@@ -58,7 +58,7 @@ export default function CompactOrderForm({
   const additionalInvalid =
     additionalTouched &&
     !!f.additionalPhone &&
-    !/^\+998\d{9}$/.test(f.additionalPhone);
+    (!/^\+998\d{9}$/.test(f.additionalPhone) || f.additionalPhone === f.phone);
   const items = useRef<HTMLTextAreaElement>(null);
   const resize = () => {
     const el = items.current;
@@ -169,6 +169,23 @@ export default function CompactOrderForm({
               ))}
             </select>
           </label>
+          <label>
+            Магазин
+            <select
+              value={f.storeId || ""}
+              onChange={(event) =>
+                onChange({
+                  storeId:
+                    (event.target.value as "STOREBOOKS" | "MANGASTORE") ||
+                    undefined,
+                })
+              }
+            >
+              <option value="">Не указан</option>
+              <option value="STOREBOOKS">STOREBOOKS</option>
+              <option value="MANGASTORE">MANGASTORE</option>
+            </select>
+          </label>
         </div>
       )}
       <div className="compact-grid order-date-type">
@@ -214,6 +231,11 @@ export default function CompactOrderForm({
           onBlur={() => setPhoneTouched(true)}
         />
       </label>
+      {phoneInvalid && (
+        <small className="orders-error" id="order-phone-error">
+          Введите 9 цифр после +998
+        </small>
+      )}
       {showAdditional ? (
         <div className="optional-phone-field">
           <label>
@@ -245,7 +267,9 @@ export default function CompactOrderForm({
           </button>
           {additionalInvalid && (
             <small className="orders-error" id="additional-phone-error">
-              Введите 9 цифр дополнительного номера
+              {f.additionalPhone === f.phone
+                ? "Дополнительный номер должен отличаться от основного"
+                : "Введите 9 цифр дополнительного номера"}
             </small>
           )}
         </div>
@@ -257,11 +281,6 @@ export default function CompactOrderForm({
         >
           + Добавить доп. номер
         </button>
-      )}
-      {phoneInvalid && (
-        <small className="orders-error" id="order-phone-error">
-          Введите 9 цифр после +998
-        </small>
       )}
       {history.length > 0 && (
         <section className="repeat-customer" aria-label="История клиента">

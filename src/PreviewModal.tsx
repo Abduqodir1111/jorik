@@ -1,3 +1,4 @@
+import { useModalFocus } from "./use-modal-focus";
 import { pluralOrders } from "../shared/orders";
 import { isOrderReport } from "../shared/order-report";
 import { useEffect, useRef, useState } from "react";
@@ -23,10 +24,8 @@ export default function PreviewModal({
     [status, setStatus] = useState(""),
     [page, setPage] = useState(0);
   const pageSize = 200;
-  useEffect(() => {
-    dialog.current?.showModal();
-    return () => dialog.current?.close();
-  }, []);
+  useModalFocus(dialog);
+  useEffect(() => setPage(0), [sheet]);
   async function perform(kind: "copy" | "download") {
     if (lock.current) return;
     lock.current = true;
@@ -52,6 +51,9 @@ export default function PreviewModal({
       className="delivery-preview"
       aria-labelledby="delivery-preview-title"
       onCancel={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
     >
       <header>
         <div>

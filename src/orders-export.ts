@@ -37,6 +37,9 @@ export async function worksheetBuffer(model: DeliveryWorksheet) {
     };
     sheet.eachRow((row) => {
       row.alignment = { vertical: "top", wrapText: true };
+      row.eachCell((cell) => {
+        if (typeof cell.value === "string") cell.numFmt = "@";
+      });
     });
     for (const n of textColumns) sheet.getColumn(n).numFmt = "@";
     for (const n of moneyColumns) sheet.getColumn(n).numFmt = "#,##0.00";

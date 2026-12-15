@@ -164,15 +164,14 @@ export default function Orders({
           ? conversations.find((c) => c.id === order.conversationId)
           : undefined;
         if (order?.conversationId && !linked) {
-          const response = await fetch(
-            "/api/conversations/" + order.conversationId,
-          );
-          const data = await response.json();
-          if (!response.ok)
-            throw new Error(
-              data.error || "Не удалось загрузить клиента заказа",
+          try {
+            const response = await fetch(
+              "/api/conversations/" + order.conversationId,
             );
-          linked = data as Conversation;
+            if (response.ok) linked = (await response.json()) as Conversation;
+          } catch {
+            // The order remains editable from its saved customer details.
+          }
         }
         const account = linked
           ? accounts.find((a) => a.id === linked.accountId)
@@ -214,7 +213,7 @@ export default function Orders({
     else historyDialog.current?.close();
   }, [history]);
   useEffect(() => {
-    if (closeRequest) close();
+    if (closeRequest) requestClose();
   }, [closeRequest]);
   useEffect(() => {
     if (!form) return;
@@ -228,19 +227,24 @@ export default function Orders({
       )
         return;
       event.preventDefault();
-      const changed = JSON.stringify({ form, amount }) !== initialForm.current;
-      if (
-        changed &&
-        !window.confirm(
-          "Закрыть форму заказа? Несохранённые данные будут потеряны.",
-        )
-      )
-        return;
-      close();
+      requestClose();
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [form, amount, busy]);
+  function requestClose() {
+    if (busy) return;
+    const changed =
+      form && JSON.stringify({ form, amount }) !== initialForm.current;
+    if (
+      changed &&
+      !window.confirm(
+        "Закрыть форму заказа? Несохранённые данные будут потеряны.",
+      )
+    )
+      return;
+    close();
+  }
   function close() {
     setForm(null);
     setHistory(false);
@@ -272,7 +276,9 @@ export default function Orders({
     !!form &&
     !!form.client.trim() &&
     /^\+998\d{9}$/.test(form.phone) &&
-    (!form.additionalPhone || /^\+998\d{9}$/.test(form.additionalPhone)) &&
+    (!form.additionalPhone ||
+      (/^\+998\d{9}$/.test(form.additionalPhone) &&
+        form.additionalPhone !== form.phone)) &&
     !!form.date &&
     amount !== "" &&
     Number.isFinite(Number(amount)) &&
@@ -290,6 +296,7 @@ export default function Orders({
         conversationId,
         client,
         source,
+        storeId,
         date,
         phone,
         additionalPhone,
@@ -304,6 +311,7 @@ export default function Orders({
         conversationId,
         client,
         source,
+        storeId,
         date,
         phone,
         additionalPhone,
@@ -494,7 +502,6 @@ export default function Orders({
           onClose={() => setAdvanced(false)}
           onResult={async (data, filter) => {
             const sheet = generateOrderReport(data, filter);
-            if (sheet.rows.length) await downloadDelivery(sheet, filter);
             setAdvanced(false);
             setPreview({ sheet, filter });
           }}
@@ -528,7 +535,7 @@ export default function Orders({
             valid={valid}
             error={error}
             onSave={() => void save()}
-            onCancel={close}
+            onCancel={requestClose}
           />
         </aside>
       )}

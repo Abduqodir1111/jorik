@@ -122,8 +122,14 @@ export default memo(function OrderCard({
         <strong className="order-money">
           {order.amount.toLocaleString("ru-RU")} <small>сум</small>
         </strong>
-        <span className={`order-tag ${order.isPaid ? "paid" : "unpaid"}`}>
-          {order.isPaid ? "Оплачено" : "Не оплачено"}
+        <span
+          className={`order-tag ${order.refused ? "refused" : order.isPaid ? "paid" : "unpaid"}`}
+        >
+          {order.refused && !order.isPaid
+            ? "—"
+            : order.isPaid
+              ? "Оплачено"
+              : "Не оплачено"}
         </span>
       </footer>
     </article>

@@ -37,6 +37,13 @@ const schema = z
   })
   .strict()
   .refine(
+    (order) => !order.additionalPhone || order.additionalPhone !== order.phone,
+    {
+      message: "Дополнительный номер должен отличаться от основного",
+      path: ["additionalPhone"],
+    },
+  )
+  .refine(
     (o) =>
       o.deliveryType !== "delivery" || districts.some((d) => d === o.district),
     { message: "Выберите район доставки", path: ["district"] },
@@ -94,7 +101,7 @@ export function registerOrders(app: FastifyInstance, store: Store) {
           (o.client !== existing.client || o.source !== existing.source)))
     )
       throw new Error("Клиент и источник заказа из чата не изменяются");
-    o.storeId = existing?.storeId;
+    if (o.conversationId) o.storeId = existing?.storeId;
     if (o.conversationId && !existing) {
       const c = store.conversation(o.conversationId),
         a = store.account(c.accountId);
@@ -133,9 +140,9 @@ export function registerOrders(app: FastifyInstance, store: Store) {
       phone
         ? db
             .prepare(
-              "SELECT * FROM orders WHERE phone=? ORDER BY date DESC,created_at DESC",
+              "SELECT * FROM orders WHERE phone=? OR json_extract(data,'$.additionalPhone')=? ORDER BY date DESC,created_at DESC",
             )
-            .all(phone)
+            .all(phone, phone)
         : db
             .prepare("SELECT * FROM orders ORDER BY date DESC,created_at DESC")
             .all()
@@ -191,6 +198,8 @@ export function registerOrders(app: FastifyInstance, store: Store) {
             new Error("Этот запрос уже использован для другого заказа."),
             { statusCode: 409 },
           );
+        if (!db.prepare("SELECT 1 FROM orders WHERE id=?").get(previous.order_id))
+          throw Object.assign(new Error("Заказ по этому запросу уже удалён. Для нового заказа откройте новую форму."), {statusCode:409});
         return { order: get(previous.order_id), created: false };
       }
       const o = validate(req.body),

@@ -39,7 +39,12 @@ export function customerOrderHistory(
 ) {
   if (!/^\+998\d{9}$/.test(phone)) return [];
   return orders
-    .filter((o) => o.phone === phone && o.id !== excludeId && !o.refused)
+    .filter(
+      (o) =>
+        (o.phone === phone || o.additionalPhone === phone) &&
+        o.id !== excludeId &&
+        !o.refused,
+    )
     .sort(
       (a, b) =>
         b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),

@@ -135,7 +135,7 @@ test("Order create retries are persistent, same-key edits conflict, and every mu
           payload: base,
         })
       ).statusCode,
-      404,
+      409,
     );
     assert.equal(
       (db.prepare("SELECT count(*) n FROM orders").get() as any).n,

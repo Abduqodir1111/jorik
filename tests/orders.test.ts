@@ -232,8 +232,72 @@ test("Mail orders persist separately without address fields and join the courier
 });
 
 test("Russian order counts agree for units, teens and compound numbers", () => {
-  const forms = ["заказов", "заказ", "заказа", "заказа", "заказов", "заказов", "заказов", "заказов", "заказ", "заказа", "заказов"];
+  const forms = [
+    "заказов",
+    "заказ",
+    "заказа",
+    "заказа",
+    "заказов",
+    "заказов",
+    "заказов",
+    "заказов",
+    "заказ",
+    "заказа",
+    "заказов",
+  ];
   [0, 1, 2, 4, 5, 11, 12, 14, 21, 22, 25].forEach((count, i) => {
     assert.equal(pluralOrders(count), `${count} ${forms[i]}`);
   });
+});
+
+test("Manual store attribution, additional-phone history and deleted order retries remain consistent", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jorik-order-history-"));
+  const ctx = await createApp({
+    dataDir: dir,
+    mode: "demo",
+    localAccess: true,
+    worker: false,
+  });
+  try {
+    const invalid = await ctx.app.inject({
+      method: "POST",
+      url: "/api/orders",
+      payload: { ...base, additionalPhone: base.phone },
+    });
+    assert.equal(invalid.statusCode, 400);
+    const payload = {
+      ...base,
+      storeId: "MANGASTORE",
+      additionalPhone: "+998991234567",
+    };
+    const headers = { "Idempotency-Key": crypto.randomUUID() };
+    const created = await ctx.app.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers,
+      payload,
+    });
+    assert.equal(created.statusCode, 201);
+    const order = created.json();
+    assert.equal(order.storeId, "MANGASTORE");
+    const history = await ctx.app.inject("/api/orders?phone=%2B998991234567");
+    assert.equal(history.json()[0].id, order.id);
+    const deleted = await ctx.app.inject({
+      method: "DELETE",
+      url: "/api/orders/" + order.id,
+      headers: { "If-Match": JSON.stringify(order.updatedAt) },
+    });
+    assert.equal(deleted.statusCode, 200);
+    const replay = await ctx.app.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers,
+      payload,
+    });
+    assert.equal(replay.statusCode, 409);
+    assert.equal(ctx.db.prepare("SELECT count(*) AS n FROM orders").get()!.n, 0);
+  } finally {
+    await ctx.app.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

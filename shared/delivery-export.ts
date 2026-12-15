@@ -47,7 +47,7 @@ export function generateDeliveryWorksheet(
     rows: selected.map((o) => [
       o.source,
       o.items,
-      [reportPhone(o.phone), reportPhone(o.additionalPhone)]
+      [...new Set([reportPhone(o.phone), reportPhone(o.additionalPhone)])]
         .filter(Boolean)
         .join(", "),
       o.isPaid ? "Оплачено" : o.amount,
