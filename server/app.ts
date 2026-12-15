@@ -710,11 +710,20 @@ export async function createApp(opts: {
   app.get("/api/search", async (req) => {
     const { q } = z.object({ q: z.string().trim().max(200) }).parse(req.query);
     if (!q) return { ids: [] };
-    const rows = db
-      .prepare(
-        "SELECT DISTINCT conversation_id AS id FROM messages WHERE deleted_at IS NULL AND instr(search_fold(text), ?) > 0",
-      )
-      .all(q.toLocaleLowerCase("ru")) as { id: string }[];
+    const folded = q.toLocaleLowerCase("ru");
+    const rows = (
+      Array.from(folded).length >= 3
+        ? db
+            .prepare(
+              "SELECT DISTINCT m.conversation_id AS id FROM messages_fts JOIN messages m ON m.rowid=messages_fts.rowid WHERE messages_fts MATCH ? AND m.deleted_at IS NULL",
+            )
+            .all('"' + folded.replace(/"/g, '""') + '"')
+        : db
+            .prepare(
+              "SELECT DISTINCT conversation_id AS id FROM messages WHERE deleted_at IS NULL AND instr(search_fold(text),?) > 0",
+            )
+            .all(folded)
+    ) as { id: string }[];
     return { ids: rows.map((row) => row.id) };
   });
   app.get<{ Params: { id: string } }>(

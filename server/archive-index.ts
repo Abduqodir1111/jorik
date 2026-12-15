@@ -3,7 +3,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import Fuse from "fuse.js";
+import {
+  ArchiveSearchStore,
+  type ArchiveSearchOptions,
+} from "./archive-search-store.js";
+import type { DB } from "./db.js";
 import type { ArchiveEntry } from "../shared/archive.js";
 export interface ArchiveRoot {
   path: string;
@@ -21,13 +25,7 @@ const hidden = (name: string) =>
 const fail = (message: string) =>
   Object.assign(new Error(message), { statusCode: 404 });
 export class ArchiveIndex {
-  private entries = new Map<string, IndexedEntry>();
-  private fuse = new Fuse<IndexedEntry>([], {
-    keys: ["name"],
-    threshold: 0.3,
-    ignoreLocation: true,
-    minMatchCharLength: 2,
-  });
+  private readonly storage: ArchiveSearchStore;
   private closed = false;
   indexing = false;
   updatedAt: string | null = null;
@@ -35,44 +33,22 @@ export class ArchiveIndex {
   constructor(
     readonly roots: ArchiveRoot[],
     readonly maxEntries = 100000,
-  ) {}
+    private readonly database?: DB,
+  ) {
+    this.storage = new ArchiveSearchStore(database);
+  }
   list() {
-    return [...this.entries.values()];
+    return this.storage.list();
   }
   get count() {
-    return this.entries.size;
+    return this.storage.count;
   }
-  search(
-    q: string,
-    options: {
-      type?: "all" | "folder" | "video";
-      source?: "ALL" | "Storebooks" | "Mangastore";
-      limit?: number;
-      offset?: number;
-    } = {},
-  ): ArchiveEntry[] {
-    if (q.trim().length < 2) return [];
-    return this.fuse
-      .search(q.trim().slice(0, 200))
-      .filter(
-        ({ item }) =>
-          (!options.type ||
-            options.type === "all" ||
-            item.type === options.type) &&
-          (!options.source ||
-            options.source === "ALL" ||
-            item.source === options.source),
-      )
-      .slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? 15))
-      .map(({ item: { id, name, type, source } }) => ({
-        id,
-        name,
-        type,
-        source,
-      }));
+  search(query: string, options: ArchiveSearchOptions = {}) {
+    return this.storage.search(query, options);
   }
   close() {
     this.closed = true;
+    if (!this.indexing) this.storage.close();
   }
   private async resolvedRoots() {
     return Promise.all(
@@ -80,11 +56,17 @@ export class ArchiveIndex {
     );
   }
   async load(file: string) {
+    const generation = this.storage.start();
     try {
+      const roots = await this.resolvedRoots();
+      const restored = this.storage.restore(JSON.stringify(roots));
+      if (restored) {
+        this.updatedAt = restored;
+        return true;
+      }
       const stat = await fs.stat(file);
       if (stat.size > 48 * 1024 * 1024) return false;
       const saved = JSON.parse(await fs.readFile(file, "utf8"));
-      const roots = await this.resolvedRoots();
       if (
         saved.version !== 1 ||
         JSON.stringify(saved.roots) !== JSON.stringify(roots) ||
@@ -124,15 +106,17 @@ export class ArchiveIndex {
           sharePath: path.posix.join(root.share, parts.join("/")),
         });
       }
-      this.fuse.setCollection(next);
-      this.entries = new Map(next.map((e) => [e.id, e]));
+      this.storage.insert(generation, next);
+      this.storage.commit(generation, JSON.stringify(roots), saved.updatedAt);
       this.updatedAt = saved.updatedAt;
       return true;
     } catch {
+      this.storage.discard(generation);
       return false;
     }
   }
   async save(file: string) {
+    if (this.database) return;
     const roots = await this.resolvedRoots();
     // Store each relative path once; avoid serializing three repeated absolute paths per entry.
     const entries = this.list().map((e) => [
@@ -151,9 +135,11 @@ export class ArchiveIndex {
     if (this.indexing) return false;
     this.indexing = true;
     this.error = null;
+    const generation = this.storage.start();
     try {
       const next: IndexedEntry[] = [];
-      let dirs = 0;
+      let dirs = 0,
+        total = 0;
       for (const root of this.roots) {
         const realRoot = await fs.realpath(root.path);
         const walk = async (dir: string, depth: number, prefix: string) => {
@@ -176,7 +162,7 @@ export class ArchiveIndex {
                 ? "folder"
                 : null;
             if (type) {
-              if (next.length >= this.maxEntries)
+              if (total >= this.maxEntries)
                 throw new Error(
                   `Архив превышает лимит индекса (${this.maxEntries.toLocaleString("ru-RU")}).`,
                 );
@@ -195,19 +181,28 @@ export class ArchiveIndex {
                   path.relative(realRoot, full).split(path.sep).join("/"),
                 ),
               });
+              total++;
+              if (next.length >= 250) {
+                this.storage.insert(generation, next);
+                next.length = 0;
+              }
             }
             if (e.isDirectory() && depth < 2) await walk(full, depth + 1, name);
           }
         };
         await walk(realRoot, 1, "");
       }
-      // Construct before swapping: an incomplete/unreadable scan never replaces a good index.
-      const map = new Map(next.map((e) => [e.id, e]));
-      this.fuse.setCollection(next);
-      this.entries = map;
-      this.updatedAt = new Date().toISOString();
+      this.storage.insert(generation, next);
+      const updatedAt = new Date().toISOString();
+      this.storage.commit(
+        generation,
+        JSON.stringify(await this.resolvedRoots()),
+        updatedAt,
+      );
+      this.updatedAt = updatedAt;
       return true;
     } catch (error) {
+      this.storage.discard(generation);
       console.error("Archive index build failed", {
         code: (error as NodeJS.ErrnoException)?.code,
         message: error instanceof Error ? error.message : "UnknownError",
@@ -219,10 +214,11 @@ export class ArchiveIndex {
       return false;
     } finally {
       this.indexing = false;
+      if (this.closed) this.storage.close();
     }
   }
   async get(id: string, type?: "video" | "folder") {
-    const e = this.entries.get(id);
+    const e = this.storage.get(id);
     if (!e || (type && e.type !== type)) throw fail("Элемент архива не найден");
     const real = await fs.realpath(e.path).catch(() => "");
     const rel = path.relative(e.root, real);

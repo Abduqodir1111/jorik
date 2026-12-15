@@ -961,3 +961,52 @@ test("OPDS refuses off-host and insecure download redirects before requesting th
   assert.equal(extension, "fb2.zip");
   assert.equal(requests, 2);
 });
+
+test("SQLite archive search persists atomically and keeps Cyrillic, fuzzy spelling, filters and pages", async () => {
+  const { openDb } = await import("../server/db.js");
+  const dir = await temp(),
+    root = path.join(dir, "books");
+  await fs.mkdir(root);
+  for (const title of [
+    "Ёжик",
+    "Манга",
+    "Берсерк",
+    "Ведьмин час",
+    "Ведьмин час 2",
+  ])
+    await fs.mkdir(path.join(root, title));
+  const db = openDb(dir, "demo");
+  const roots = [
+    {
+      path: root,
+      share: "/Books",
+      source: "Storebooks" as const,
+      videos: false,
+    },
+  ];
+  const index = new ArchiveIndex(roots, 100000, db);
+  try {
+    assert.equal(await index.build(), true);
+    assert.equal(index.search("ежик")[0].name, "Ёжик");
+    assert.equal(index.search("Маниа")[0].name, "Манга");
+    assert.equal(index.search("час", { type: "video" }).length, 0);
+    assert.equal(index.search("час", { source: "Mangastore" }).length, 0);
+    const first = index.search("Ведьмин", { limit: 1 });
+    const second = index.search("Ведьмин", { limit: 1, offset: 1 });
+    assert.equal(first.length, 1);
+    assert.equal(second.length, 1);
+    assert.notEqual(first[0].id, second[0].id);
+    index.close();
+    const restored = new ArchiveIndex(roots, 100000, db);
+    assert.equal(
+      await restored.load(path.join(dir, "missing-legacy.json")),
+      true,
+    );
+    assert.equal(restored.count, 5);
+    assert.deepEqual(restored.search("Ведьмин"), index.search("Ведьмин"));
+    restored.close();
+  } finally {
+    db.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

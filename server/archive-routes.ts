@@ -26,7 +26,7 @@ export function registerArchive(
   dataDir: string,
   opts?: ArchiveOptions,
 ) {
-  const index = new ArchiveIndex(opts?.roots || []);
+  const index = new ArchiveIndex(opts?.roots || [], 100000, store.db);
   const progress = archiveProgress(store);
   let progressJob: string | undefined, progressEntry: string | undefined;
   const video = new ArchiveVideo(
