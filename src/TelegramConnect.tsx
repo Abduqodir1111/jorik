@@ -99,10 +99,7 @@ export default function TelegramConnect({
           >
             {busy || status.syncing ? "Синхронизация…" : "Обновить диалоги"}
           </button>
-          <small>
-            {status.scope}. Откройте диалог для загрузки истории. Фотографии
-            открываются прямо в чате.
-          </small>
+          <small>{status.scope}.</small>
         </>
       ) : (
         <form
@@ -190,8 +187,8 @@ export default function TelegramConnect({
             </>
           )}
           <small>
-            Код и пароль не сохраняются. Сессия хранится зашифрованной только на
-            вашем Mac. Доступ можно отозвать в Telegram → Настройки →
+            Код и пароль не сохраняются. Сессия хранится в зашифрованном виде на
+            сервере Jorik. Доступ можно отозвать в Telegram → Настройки →
             Устройства.
           </small>
         </form>

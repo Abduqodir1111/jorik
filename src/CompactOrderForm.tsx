@@ -1,14 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import {
-  Check,
-  ClipboardPaste,
-  ExternalLink,
-  MapPin,
-  Package,
-  Sparkles,
-  X,
-  Zap,
-} from "lucide-react";
+import { Check, ClipboardPaste, ExternalLink, Package, X } from "lucide-react";
 import {
   districts,
   manualSources,
@@ -92,13 +83,6 @@ export default function CompactOrderForm({
     >
       <header>
         <div>
-          <span className="eyebrow">
-            {editing
-              ? "РЕДАКТИРОВАНИЕ"
-              : f.conversationId
-                ? "ИЗ ДИАЛОГА"
-                : "РУЧНОЙ ПРИЁМ"}
-          </span>
           <h2>{editing ? "Редактировать заказ" : "Новый заказ"}</h2>
         </div>
         <button
@@ -285,10 +269,7 @@ export default function CompactOrderForm({
       {history.length > 0 && (
         <section className="repeat-customer" aria-label="История клиента">
           <div className="repeat-heading">
-            <span>
-              <Sparkles size={13} />
-              Постоянный клиент · {history.length}
-            </span>
+            <span>Постоянный клиент ({history.length})</span>
             {address && f.deliveryType === "delivery" && (
               <button
                 type="button"
@@ -301,7 +282,6 @@ export default function CompactOrderForm({
                   })
                 }
               >
-                <Zap size={12} />
                 Подставить адрес
               </button>
             )}
@@ -348,12 +328,11 @@ export default function CompactOrderForm({
               />
             </label>
           </div>
-          <label>
-            Геолокация
+          <div className="order-location-field">
+            <label htmlFor="order-coordinates">Геолокация</label>
             <div className="location-input">
-              <MapPin size={14} />
               <input
-                aria-label="Геолокация"
+                id="order-coordinates"
                 maxLength={2000}
                 placeholder="Ссылка на карту или координаты"
                 value={f.coordinates}
@@ -382,7 +361,7 @@ export default function CompactOrderForm({
                 <ClipboardPaste size={16} />
               </button>
             </div>
-          </label>
+          </div>
           {pasteError && (
             <small role="status" className="clipboard-notice">
               {pasteError}
@@ -391,11 +370,13 @@ export default function CompactOrderForm({
         </div>
       )}
       <div className="compact-money-row">
-        <label>
-          Сумма заказа <span className="required">*</span>
+        <div>
+          <label htmlFor="order-amount">
+            Сумма заказа <span className="required">*</span>
+          </label>
           <div className="compact-amount">
             <input
-              aria-label="Сумма заказа"
+              id="order-amount"
               type="number"
               inputMode="decimal"
               min="0.01"
@@ -408,7 +389,7 @@ export default function CompactOrderForm({
             />
             <span>сум</span>
           </div>
-        </label>
+        </div>
         <button
           type="button"
           className={"payment-toggle " + (f.isPaid ? "paid" : "")}

@@ -43,7 +43,7 @@
 }
 .redesigned-settings .settings-card h2 {
   font-size: var(--font-body);
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.7px;
   margin: 0;
   font-weight: 750;

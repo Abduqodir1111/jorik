@@ -9,7 +9,6 @@ import {
   Sun,
   Moon,
   Save,
-  Server,
   Users,
   ChevronDown,
 } from "lucide-react";
@@ -119,7 +118,6 @@ export default function SettingsView({
       <div className="settings-inner">
         <header className="settings-title">
           <div>
-            <span className="eyebrow">ВАШЕ ПРОСТРАНСТВО</span>
             <h1>Настройки</h1>
             <p>
               Управление диалогами, быстрыми ответами и рабочим пространством.
@@ -321,7 +319,7 @@ export default function SettingsView({
                     aria-label={`Название слота ${i + 1}`}
                     maxLength={40}
                     value={slot.title}
-                    placeholder="Например, 🚚 Доставка"
+                    placeholder="Например, Доставка"
                     onChange={(e) => {
                       setResult("");
                       updateTemplate(slot.id, "title", e.target.value);
@@ -335,7 +333,7 @@ export default function SettingsView({
                     rows={2}
                     maxLength={4000}
                     value={slot.text}
-                    placeholder="Текст ответа клиенту…"
+
                     onChange={(e) => {
                       setResult("");
                       updateTemplate(slot.id, "text", e.target.value);
@@ -405,10 +403,6 @@ export default function SettingsView({
         <section className="settings-card profile-card">
           <header>
             <h2>Профиль и синхронизация</h2>
-            <p>
-              Измените имя и нажмите «Сохранить имя». Остальные параметры
-              сохраняются в своих разделах.
-            </p>
           </header>
           <form
             onSubmit={(e) => {
@@ -447,7 +441,6 @@ export default function SettingsView({
           <div className="settings-server">
             <div>
               <strong>
-                <Server size={16} />
                 <span
                   className={online ? "server-dot" : "server-dot offline"}
                 />

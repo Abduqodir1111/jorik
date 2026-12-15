@@ -10,7 +10,7 @@ export default function OrderPhone({
   onChange,
   invalid,
   onBlur,
-  label = "Телефон — 9 цифр",
+  label = "Телефон, 9 цифр",
   errorId = "order-phone-error",
 }: {
   label?: string;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { LogOut, X } from "lucide-react";
+import { X } from "lucide-react";
 import "./logout-dialog.css";
 
 export default function LogoutDialog({
@@ -56,17 +56,11 @@ export default function LogoutDialog({
         >
           <X size={19} />
         </button>
-        <span className="logout-symbol">
-          <LogOut size={26} />
-        </span>
         <h2 id="logout-title">Выйти из Jorik?</h2>
         <p id="logout-description">
-          Вы завершите сеанс на этом устройстве. Чтобы вернуться к диалогам,
-          потребуется снова войти.
+          Сеанс на этом устройстве завершится. Сообщения продолжат поступать на
+          сервер.
         </p>
-        <div className="logout-note">
-          Сообщения продолжат поступать на сервер.
-        </div>
         {error && (
           <p className="logout-error" role="alert">
             {error}
@@ -89,7 +83,6 @@ export default function LogoutDialog({
             disabled={busy}
             onClick={() => void confirm()}
           >
-            <LogOut size={16} />
             {busy ? "Выходим…" : "Выйти"}
           </button>
         </footer>

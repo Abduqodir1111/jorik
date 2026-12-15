@@ -101,11 +101,11 @@ export function useNotificationSound(authenticated = true) {
           Звуковое уведомление для Telegram и Instagram
         </label>
         <p>
-          Мягкий двойной сигнал. После открытия страницы нажмите любую кнопку,
-          чтобы браузер разрешил звук. Настройка сохраняется в этом браузере.
+          После открытия страницы нажмите любую кнопку, чтобы браузер разрешил
+          звук.
         </p>
-        <button type="button" onClick={() => play(true)}>
-          ▶ Послушать пример
+        <button type="button" className="secondary" onClick={() => play(true)}>
+          Послушать пример
         </button>
         <p role="status">{status}</p>
       </section>

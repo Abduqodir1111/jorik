@@ -1,6 +1,5 @@
 /* Apply the workspace reference to the live conversation components. */
 @media (max-width:767px) {
-  .inbox-page .list-footer,
   .inbox-page .conversation-limit { display:none; }
   .inbox-page .reply-account { display:none; }
   .app.composer-focused {
@@ -22,7 +21,7 @@
 .conversation .preview { font-size:var(--font-small); }
 .workspace-platform { display:grid; place-items:center; width:28px; height:28px; flex-shrink:0; border-radius:50%; color:white; }
 .workspace-platform.telegram { background:#229ed9; }
-.workspace-platform.instagram { background:linear-gradient(45deg,#f58529,#dd2a7b,#8134af); }
+.workspace-platform.instagram { background:#dd2a7b; }
 .workspace-platform .platform-icon { width:19px; height:19px; }
 .workspace-contact { min-width:0; flex:1; }
 .workspace-contact-title { display:flex; align-items:center; gap:7px; min-width:0; }

@@ -1,3 +1,5 @@
+import LoginScreen from "./LoginScreen";
+import NavRail, { type NavPage } from "./NavRail";
 import { api } from "./api";
 import type { InboxSync } from "../shared/inbox-sync";
 import { compatibleImage } from "./image-upload";
@@ -38,7 +40,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import Avatar from "./Avatar";
+import ContactInfoPanel from "./ContactInfoPanel";
 import ConversationRow from "./ConversationRow";
 import EmojiButton from "./EmojiButton";
 import MessageTimeline from "./MessageTimeline";
@@ -47,17 +49,13 @@ import { coalesceAsync } from "./refresh-queue";
 import {
   Check,
   Package,
-  MessageSquare,
   Send,
   Search,
-  Settings,
   ArrowLeft,
   ArrowDown,
   Info,
   Plus,
   Reply,
-  Moon,
-  Sun,
   Zap,
   Upload,
   AlertCircle,
@@ -65,8 +63,6 @@ import {
   X,
   Paperclip,
   Mail,
-  Eye,
-  EyeOff,
 } from "lucide-react";
 import type { Account, Conversation, Message, Mode } from "../shared/types";
 export default function App() {
@@ -135,7 +131,7 @@ export default function App() {
     [conversations, setConversations] = useState<Conversation[]>([]),
     [messages, setMessages] = useState<Message[]>([]),
     [selected, setSelected] = useState<string | null>(null),
-    [page, setPage] = useState("inbox");
+    [page, setPage] = useState<NavPage>("inbox");
   const [deletionTarget, setDeletionTarget] = useState<Conversation | null>(
     null,
   );
@@ -572,7 +568,10 @@ export default function App() {
             })();
             syncRequests.current.set(selected, task);
             void task
-              .finally(() => syncRequests.current.delete(selected))
+              .finally(() => {
+                if (syncRequests.current.get(selected) === task)
+                  syncRequests.current.delete(selected);
+              })
               .catch(() => {});
           }
           await task;
@@ -914,148 +913,72 @@ export default function App() {
     setTemplatesOpen(false);
     inputRef.current?.focus();
   }
-  useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      if (
-        !auth ||
-        page !== "inbox" ||
-        event.isComposing ||
-        event.repeat ||
-        document.querySelector("dialog[open]")
-      )
-        return;
-      if (event.altKey && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+  const keyboardHandler = useRef<(event: KeyboardEvent) => void>(() => {});
+  keyboardHandler.current = (event: KeyboardEvent) => {
+    if (
+      !auth ||
+      page !== "inbox" ||
+      event.isComposing ||
+      event.repeat ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+    if (event.altKey && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      const index = filtered.findIndex((x) => x.id === selected);
+      const next = Math.max(
+        0,
+        Math.min(
+          filtered.length - 1,
+          index + (event.key === "ArrowDown" ? 1 : -1),
+        ),
+      );
+      if (filtered[next]) {
+        setVisibleChats((n) => Math.max(n, next + 1));
+        setSelected(filtered[next].id);
+        setTemplatesOpen(false);
+      }
+    }
+    if (
+      !editing &&
+      event.ctrlKey &&
+      !event.altKey &&
+      /^[1-9]$/.test(event.key)
+    ) {
+      const slot = slots[Number(event.key) - 1];
+      if (slot?.text.trim()) {
         event.preventDefault();
-        const index = filtered.findIndex((x) => x.id === selected);
-        const next = Math.max(
-          0,
-          Math.min(
-            filtered.length - 1,
-            index + (event.key === "ArrowDown" ? 1 : -1),
-          ),
-        );
-        if (filtered[next]) {
-          setVisibleChats((n) => Math.max(n, next + 1));
-          setSelected(filtered[next].id);
-          setTemplatesOpen(false);
-        }
+        void send(slot.text);
       }
-      if (
-        !editing &&
-        event.ctrlKey &&
-        !event.altKey &&
-        /^[1-9]$/.test(event.key)
-      ) {
-        const slot = slots[Number(event.key) - 1];
-        if (slot?.text.trim()) {
-          event.preventDefault();
-          void send(slot.text);
-        }
-      }
-    };
+    }
+  };
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => keyboardHandler.current(event);
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  });
-  if (loading)
+  }, []);
+  if (loading || !auth)
     return (
-      <div className="login">
-        <div className="brand">
-          j<span>●</span>rik
-        </div>
-        <p>Открываем ваши диалоги…</p>
-      </div>
-    );
-  if (!auth)
-    return (
-      <div className="login">
-        <div className="login-card">
-          <div className="brand">
-            j<span>●</span>rik
-          </div>
-          <span className="eyebrow">ЕДИНОЕ ПРОСТРАНСТВО ОБЩЕНИЯ</span>
-          <h1>
-            Все диалоги.
-            <br />
-            Один спокойный день.
-          </h1>
-          <p>Войдите, чтобы продолжить общение с клиентами.</p>
-          {mode === "demo" && (
-            <div className="demo-label">◉ Демонстрационный режим</div>
-          )}
-          {!configured ? (
-            <p className="setup">
-              Создайте владельца в терминале проекта:
-              <br />
-              <code>npm run owner</code>
-              <br />
-              Затем обновите страницу.
-            </p>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                action(async () => {
-                  await api("/login", "POST", {
-                    password,
-                    remember: rememberLogin,
-                  });
-                  setPassword("");
-                  setShowPassword(false);
-                  await refresh();
-                });
-              }}
-            >
-              <input
-                type="hidden"
-                name="username"
-                autoComplete="username"
-                value="owner"
-              />
-              <label htmlFor="owner-password">Пароль владельца</label>
-              <div className="login-password">
-                <input
-                  id="owner-password"
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-                <button
-                  type="button"
-                  className="password-toggle"
-                  aria-label={
-                    showPassword ? "Скрыть пароль" : "Показать пароль"
-                  }
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((shown) => !shown)}
-                >
-                  {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
-                </button>
-              </div>
-              <label className="remember-login">
-                <input
-                  type="checkbox"
-                  checked={rememberLogin}
-                  onChange={(e) => setRememberLogin(e.target.checked)}
-                />
-                Оставаться в системе на этом устройстве
-              </label>
-              <button className="primary">
-                Войти в рабочее пространство{" "}
-                <ArrowLeft size={16} style={{ transform: "rotate(180deg)" }} />
-              </button>
-            </form>
-          )}
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <small>Закрытый доступ · Пароль можно сохранить в браузере</small>
-        </div>
-      </div>
+      <LoginScreen
+        loading={loading}
+        configured={configured}
+        mode={mode}
+        password={password}
+        setPassword={setPassword}
+        showPassword={showPassword}
+        setShowPassword={setShowPassword}
+        rememberLogin={rememberLogin}
+        setRememberLogin={setRememberLogin}
+        error={error}
+        onSubmit={() =>
+          void action(async () => {
+            await api("/login", "POST", { password, remember: rememberLogin });
+            setPassword("");
+            setShowPassword(false);
+            await refresh();
+          })
+        }
+      />
     );
   return (
     <div
@@ -1069,79 +992,20 @@ export default function App() {
           : undefined
       }
     >
-      <aside
-        className="sidebar bg-slate-900 dark:bg-black text-slate-400"
-        aria-label="Основная навигация"
-      >
-        <div className="rail-logo" title="Jorik">
-          j<span>•</span>
-        </div>
-        <button
-          className={"rail-button " + (page === "inbox" ? "active" : "")}
-          aria-label="Входящие"
-          aria-current={page === "inbox" ? "page" : undefined}
-          title="Входящие"
-          onClick={() => setPage("inbox")}
-        >
-          <MessageSquare size={22} />
-          <span className="rail-label">Чаты</span>
-          {conversations.some((c) => c.unread > 0) && (
-            <span className="rail-count">
-              {conversations.reduce((n, c) => n + c.unread, 0)}
-            </span>
-          )}
-        </button>
-        <button
-          className={"rail-button " + (page === "orders" ? "active" : "")}
-          aria-label="Заказы"
-          aria-current={page === "orders" ? "page" : undefined}
-          title="Заказы"
-          onClick={() => setPage("orders")}
-        >
-          <Package size={22} />
-          <span className="rail-label">Заказы</span>
-        </button>
-        <button
-          className={"rail-button archive-nav " + (archiveOpen ? "active" : "")}
-          aria-label="Поиск по архиву"
-          title="Поиск по архиву"
-          aria-haspopup="dialog"
-          aria-expanded={archiveOpen}
-          aria-controls="archive-search-drawer"
-          onClick={() => setArchiveOpen(true)}
-        >
-          <Search size={22} />
-          <span className="rail-label">Поиск</span>
-        </button>
-        <div className="rail-bottom">
-          <button
-            className="rail-button theme-nav"
-            aria-label={dark ? "Светлая тема" : "Тёмная тема"}
-            title={dark ? "Светлая тема" : "Тёмная тема"}
-            onClick={toggleTheme}
-          >
-            {dark ? <Sun size={22} /> : <Moon size={22} />}
-            <span className="rail-label">{dark ? "День" : "Ночь"}</span>
-          </button>
-          <button
-            className={"rail-button " + (page === "settings" ? "active" : "")}
-            aria-label="Настройки"
-            aria-current={page === "settings" ? "page" : undefined}
-            title="Настройки"
-            onClick={() => setPage("settings")}
-          >
-            <Settings size={22} />
-            <span className="rail-label">Настройки</span>
-          </button>
-        </div>
-      </aside>
+      <NavRail
+        page={page}
+        setPage={setPage}
+        archiveOpen={archiveOpen}
+        setArchiveOpen={setArchiveOpen}
+        dark={dark}
+        toggleTheme={toggleTheme}
+        unreadCount={conversations.reduce((n, c) => n + c.unread, 0)}
+      />
       <main>
         <header
           className={page === "orders" ? "topbar orders-topbar" : "topbar"}
         >
           <div>
-            <span className="breadcrumb">Рабочее пространство</span>
-            <span className="slash">/</span>
             <b>
               {page === "inbox"
                 ? "Входящие"
@@ -1150,12 +1014,12 @@ export default function App() {
                   : "Настройки"}
             </b>
           </div>
-          <span className={mode === "demo" ? "demo-label" : "real-label"}>
-            ◉ {mode === "demo" ? "Демонстрационный режим" : "Реальный режим"}
-          </span>
+          {mode === "demo" && (
+            <span className="demo-label">Демонстрационный режим</span>
+          )}
         </header>
         {!online && (
-          <div className="connection-alert">
+          <div className="connection-alert" role="alert">
             <WifiOff size={16} />
             Нет связи с сервером. Переподключаемся; при восстановлении обновим
             историю.
@@ -1179,7 +1043,10 @@ export default function App() {
               <h1>
                 Входящие <span>{filtered.length}</span>
               </h1>
-              <span className={"list-online " + (online ? "is-online" : "")}>
+              <span
+                role="status"
+                className={"list-online " + (online ? "is-online" : "")}
+              >
                 <i />
                 {online ? "Онлайн" : "Нет связи"}
               </span>
@@ -1202,7 +1069,6 @@ export default function App() {
                   setUnread(!unread);
                 }}
               >
-                <i className="waiting-dot" aria-hidden="true" />
                 Ждут ответа
               </button>
               <button
@@ -1239,9 +1105,7 @@ export default function App() {
               className="conversation-limit"
               onClick={() => setShowAllChats((value) => !value)}
             >
-              {showAllChats
-                ? "Все сохранённые · Показать 50 последних на аккаунт"
-                : "50 последних на аккаунт · Показать все сохранённые"}
+              {showAllChats ? "Показать 50 последних" : "Показать все диалоги"}
             </button>
             <div className="conversation-scroll">
               {filtered.slice(0, visibleChats).map((c, i) => {
@@ -1281,10 +1145,6 @@ export default function App() {
                 </div>
               )}
             </div>
-            <footer className="list-footer">
-              <i className={"dot " + (online ? "connected" : "offline")} />
-              {online ? "Обновляется в реальном времени" : "Ожидаем соединения"}
-            </footer>
           </section>
           <section
             className="chat bg-slate-50 dark:bg-slate-950"
@@ -1517,11 +1377,7 @@ export default function App() {
                     <span className={"platform " + a.platform}>
                       <PlatformIcon platform={a.platform} />
                     </span>
-                    Ответ от{" "}
-                    <b>
-                      {a.platform === "telegram" ? "Telegram" : "Instagram"} ·{" "}
-                      {a.name}
-                    </b>
+                    Ответ от <b>{a.name}</b>
                     <span className="draft-status">{draftState}</span>
                   </div>
                   <div className="quick-replies flex gap-2 mb-2">
@@ -1577,7 +1433,7 @@ export default function App() {
                     </div>
                   )}
                   {replyTargets[c.id] && !editing && (
-                    <div className="reply-strip border-l-4 border-blue-500">
+                    <div className="reply-strip is-quote">
                       <Reply size={16} />
                       <div>
                         <b>Ответ на сообщение</b>
@@ -1791,9 +1647,6 @@ export default function App() {
               </>
             ) : (
               <div className="empty chat-empty">
-                <div className="empty-icon">
-                  <MessageSquare size={32} />
-                </div>
                 {mode === "real" && conversations.length === 0 ? (
                   <>
                     <h2>Подключите ваш Telegram</h2>
@@ -1809,66 +1662,32 @@ export default function App() {
                         setPage("settings");
                       }}
                     >
-                      Подключить Telegram 1
+                      Подключить Telegram
                     </button>
                   </>
                 ) : (
                   <>
-                    <h2>Хороший разговор начинается здесь</h2>
-                    <p>
-                      Выберите диалог слева, чтобы ответить клиенту.
-                      <br />
-                      Все обращения — в одном пространстве.
-                    </p>
+                    <h2>Диалог не выбран</h2>
+                    <p>Выберите диалог слева, чтобы ответить клиенту.</p>
                   </>
                 )}
-                <span className="keyboard-hint">Telegram + Instagram</span>
               </div>
             )}
           </section>
           {info && c && a && (
-            <aside className="info-panel">
-              <button
-                className="icon"
-                aria-label="Закрыть информацию"
-                onClick={() => setInfo(false)}
-              >
-                <X size={19} />
-              </button>
-              <Avatar name={c.name} conversationId={c.id} />
-              <h2>{c.name}</h2>
-              <p>@{c.username}</p>
-              <dl>
-                <dt>Источник</dt>
-                <dd style={{ color: a.color }}>{a.name}</dd>
-                <dt>История</dt>
-                <dd>{messages.length} сообщений</dd>
-                <dt>Прочтение</dt>
-                <dd>Синхронизация с мессенджером</dd>
-              </dl>
-              <button
-                className="secondary"
-                onClick={() => void markUnread(c.id)}
-              >
-                Отметить непрочитанным
-              </button>
-              <button
-                type="button"
-                className="secondary conversation-delete"
-                onClick={() =>
-                  void action(async () => {
-                    await flushDrafts();
-                    setDeletionTarget(c);
-                  })
-                }
-              >
-                Удалить диалог
-              </button>
-              <small>
-                Прочтение и ответы синхронизируются с подключёнными аккаунтами;
-                возможности Instagram зависят от событий Meta.
-              </small>
-            </aside>
+            <ContactInfoPanel
+              c={c}
+              a={a}
+              messageCount={messages.length}
+              onClose={() => setInfo(false)}
+              onMarkUnread={() => void markUnread(c.id)}
+              onDelete={() =>
+                void action(async () => {
+                  await flushDrafts();
+                  setDeletionTarget(c);
+                })
+              }
+            />
           )}
         </div>
         {conversationMenu && (
@@ -1896,6 +1715,10 @@ export default function App() {
         )}
         <Suspense fallback={null}>
           <Orders
+            onOpenChat={(id) => {
+              setPage("inbox");
+              setSelected(id);
+            }}
             accounts={accounts}
             conversations={conversations}
             visible={page === "orders"}
@@ -1921,7 +1744,9 @@ export default function App() {
               .flatMap((j) => (j.entryId ? [j.entryId] : []))}
             conversationId={c?.id}
             chatName={
-              c ? `${c.username || c.name} · ${a?.name || ""}` : undefined
+              c
+                ? `${c.username ? "@" + c.username.replace(/^@/, "") : c.name} (${a?.name || ""})`
+                : undefined
             }
           />
         </Suspense>

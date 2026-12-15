@@ -55,7 +55,7 @@ export default function AccountName({
           maxLength={80}
           required
           disabled={busy}
-          placeholder="Например: Магазин · Заказы"
+          placeholder="Например: Магазин, заказы"
           onChange={(e) => {
             setName(e.target.value);
             setNotice("");

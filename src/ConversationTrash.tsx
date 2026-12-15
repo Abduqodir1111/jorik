@@ -37,7 +37,7 @@ export function ConversationActions({
           ? "@" + conversation.username.replace(/^@/, "")
           : conversation.name}
       </h2>
-      <p>Действия с диалогом</p>
+
       <button
         type="button"
         className="conversation-delete"
@@ -251,7 +251,7 @@ export default function ConversationTrash() {
         className="secondary conversation-trash-open"
         onClick={() => setOpen(true)}
       >
-        <Trash2 size={16} /> Удалённые диалоги
+        <Trash2 size={16} /> Открыть список
       </button>
       {open && (
         <dialog
@@ -289,7 +289,7 @@ export default function ConversationTrash() {
                     {c.username ? "@" + c.username.replace(/^@/, "") : c.name}
                   </strong>
                   <small>
-                    {c.accountName} ·{" "}
+                    {c.accountName},{" "}
                     {new Date(c.deletedAt).toLocaleDateString("ru-RU")}
                   </small>
                 </div>

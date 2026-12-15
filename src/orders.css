@@ -18,24 +18,6 @@
   display: block;
   min-width: 0;
 }
-.contact-line .conversation-account {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: var(--font-caption);
-  line-height: 16px;
-  margin: 0;
-  max-width: 100px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.contact-line .conversation-account svg {
-  display: block;
-  width: 11px;
-  height: 11px;
-  flex-shrink: 0;
-}
 .conversation-title {
   align-items: center;
 }
@@ -245,11 +227,6 @@
   background: var(--hover) !important;
   color: var(--muted) !important;
 }
-.order-fields {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
 .order-drawer .order-phone {
   display: flex;
   border: 1px solid var(--line);
@@ -286,31 +263,12 @@
   font-size: var(--font-body);
   color: var(--muted);
 }
-.delivery-options {
-  display: flex;
-  gap: 22px;
-}
-.delivery-options label {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-}
-.order-drawer .order-payment {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding-top: 18px;
-}
 .order-drawer footer {
   display: flex;
   justify-content: flex-end;
   gap: 9px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
-}
-.history-button {
-  justify-self: start;
-  color: #2563eb;
 }
 .order-history {
   border: 1px solid var(--line);
@@ -364,10 +322,6 @@
   }
   .order-drawer form {
     padding: 20px;
-  }
-  .contact-line .conversation-account {
-    max-width: 80px;
-    font-size: var(--font-caption);
   }
 }
 /* The order form stays beside the inbox; it never makes the chat inert. */
@@ -429,7 +383,7 @@
 .order-card-logistics small { display:flex; align-items:flex-start; gap:5px; margin-top:5px; color:var(--muted); overflow-wrap:anywhere; }
 .order-card-logistics svg { flex-shrink:0; }
 .order-card-items { min-width:0; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--hover); }
-.order-card-items > span { display:block; margin-bottom:8px; font-size:var(--font-caption); font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+.order-card-items > span { display:block; margin-bottom:8px; font-size:var(--font-caption); font-weight:700; letter-spacing:.05em; text-transform:none; color:var(--muted); }
 .order-card-items .order-items { margin:0; line-height:1.65; font-size:var(--font-body); }
 .order-card-footer { margin-top:auto; padding-top:12px; border-top:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
 .order-card-footer .order-money { white-space:normal; overflow-wrap:anywhere; font-size:17px; }
@@ -442,3 +396,10 @@
 
 .export-description, .order-report-summary { margin:12px 18px; color:var(--muted); font-size:var(--font-body); line-height:1.6; }
 .order-report-summary b { color:var(--ink); }
+
+.order-filters { display:flex; flex-wrap:wrap; gap:12px; margin:16px 0; }
+.order-filters label { flex:1 1 140px; min-width:0; }
+.order-filters label:first-child { flex-basis:240px; }
+.order-filters input,.order-filters select { width:100%; min-width:0; margin-top:4px; }
+.order-pagination { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:16px; padding:16px 0; }
+.order-location-field input { width:100%; }

@@ -217,7 +217,7 @@ export default memo(function MessageTimeline({
                         }))
                       }
                     >
-                      Вложение недоступно · Подробнее
+                      Показать причину
                     </button>
                   ) : (
                     <>
@@ -228,7 +228,7 @@ export default memo(function MessageTimeline({
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        Открыть ↗
+                        Открыть в Instagram ↗
                       </a>
                       <button
                         aria-label="Скрыть уведомление о вложении"

@@ -88,7 +88,7 @@ small,
 .rail-logo {
   height: 44px;
   font-size: 32px;
-  font-weight: 850;
+  font-weight: 600;
   letter-spacing: -4px;
   color: white;
   margin-bottom: 20px;
@@ -149,11 +149,6 @@ small,
   border-bottom: 1px solid var(--line);
   font-size: var(--font-body);
 }
-.breadcrumb,
-.slash {
-  color: var(--muted);
-}
-.real-label,
 .demo-label {
   border: 0;
   border-radius: 6px;
@@ -306,18 +301,10 @@ small,
   font-size: var(--font-caption);
   color: var(--muted);
 }
-.conversation-account {
-  margin-top: 3px;
-  font-size: var(--font-caption);
-  line-height: 15px;
-}
 .account-badge {
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--hover);
-}
-.conversation-account svg {
-  display: none;
 }
 .preview {
   margin-top: 4px;
@@ -342,19 +329,14 @@ small,
   min-width: 16px;
   height: 16px;
 }
-.inbox-page .list-footer {
-  padding: 8px 16px;
-  font-size: var(--font-caption);
-  color: var(--muted);
-  border-top: 1px solid var(--line);
-}
 .stage-badge {
   display: inline-block;
   border-radius: 10px;
   font-size: var(--font-caption);
   line-height: 15px;
   padding: 1px 6px;
-  margin-left: 5px;
+  margin-left: 0;
+  margin-top: 4px;
 }
 .stage-new {
   background: #dbeafe;
@@ -648,8 +630,8 @@ small,
   align-items: center;
   gap: 8px;
   background: var(--canvas);
-  border-left: 3px solid #3b82f6;
-  padding: 7px 10px;
+  border: 1px solid var(--line);
+  padding: 8px 12px;
   margin-bottom: 8px;
   font-size: var(--font-small);
   border-radius: 4px;
@@ -730,32 +712,6 @@ small,
   pointer-events: none;
   border: 2px dashed #3b82f6;
   color: var(--ink);
-}
-.accounts-dialog {
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--canvas);
-  color: var(--ink);
-  padding: 0;
-  width: min(1000px, 92vw);
-  max-height: 90dvh;
-  margin: auto;
-  overflow: auto;
-}
-.accounts-dialog::backdrop {
-  background: #02061799;
-  backdrop-filter: blur(3px);
-}
-.dialog-close {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  border: 0;
-  background: var(--hover);
-  color: var(--ink);
-  padding: 7px;
-  border-radius: 8px;
-  z-index: 1;
 }
 .page-content {
   background: var(--canvas);
@@ -847,19 +803,12 @@ small,
 .info-panel dt {
   color: var(--muted);
 }
-.empty,
-.empty-chat {
+.empty {
   color: var(--muted);
   background: var(--canvas);
 }
-.empty h3,
-.empty-chat h2 {
+.empty h3 {
   color: var(--ink);
-}
-.empty-icon {
-  color: var(--accent);
-  background: var(--hover);
-  border-color: var(--line);
 }
 .photo-viewer {
   border-radius: 0;
@@ -895,6 +844,10 @@ small,
   background: var(--surface);
   color: var(--ink);
 }
+.dark .login h1,
+.dark .login .brand { color: var(--ink); }
+.dark .login label,
+.dark .login p { color: var(--muted); }
 .dark .error-banner {
   background: #451a1a;
   color: #fecaca;
@@ -930,10 +883,6 @@ small,
   }
   .app .topbar {
     padding: 0 12px;
-  }
-  .breadcrumb,
-  .slash {
-    display: none;
   }
   .page-content {
     padding: 22px 14px;
@@ -980,3 +929,5 @@ small,
 .out .photo-enlarge {
   color: #dbeafe;
 }
+
+.reply-strip.is-quote { border-left: 3px solid var(--accent); }

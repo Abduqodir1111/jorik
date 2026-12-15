@@ -30,16 +30,6 @@
 .logout-close:hover {
   background: var(--hover);
 }
-.logout-symbol {
-  display: grid;
-  place-items: center;
-  width: 54px;
-  height: 54px;
-  border-radius: 17px;
-  color: #2563eb;
-  background: #dbeafe;
-  margin-bottom: 18px;
-}
 .logout-card h2 {
   font-size: 22px;
   letter-spacing: -0.5px;
@@ -50,15 +40,6 @@
   line-height: 1.6;
   color: var(--muted);
   margin: 0;
-}
-.logout-note {
-  margin-top: 16px;
-  padding: 11px 12px;
-  border-radius: 10px;
-  background: var(--hover);
-  color: var(--muted);
-  font-size: var(--font-body);
-  line-height: 1.5;
 }
 .logout-card footer {
   display: flex;
@@ -99,8 +80,4 @@
 .logout-card .logout-error {
   margin-top: 12px;
   color: #dc2626;
-}
-.dark .logout-symbol {
-  background: #1e3a8a55;
-  color: #93c5fd;
 }

@@ -145,14 +145,13 @@
   gap: 8px;
   align-items: center;
   padding: 10px 12px;
-  margin: 0 14px;
+  margin: 0 16px;
   border: 1px solid var(--line, #e2e8f0);
   border-radius: 10px;
 }
 .archive-input:focus-within {
   border-color: var(--accent);
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .archive-input input:focus, .archive-input input:focus-visible { outline: none; box-shadow: none; }
 .archive-input input {
@@ -171,7 +170,7 @@
   justify-content: space-between;
   color: var(--muted, #64748b);
   font-size: var(--font-body);
-  padding: 8px 14px;
+  padding: 8px 16px;
   gap: 8px;
 }
 .archive-status button {
@@ -180,7 +179,7 @@
 .archive-results {
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0 14px 14px;
+  padding: 0 16px 16px;
   min-height: 0;
 }
 .archive-results article {
@@ -261,7 +260,7 @@
     display: none;
   }
   .archive-drawer-content header {
-    padding: 14px;
+    padding: 16px;
   }
 }
 
@@ -458,7 +457,7 @@
   background: #fff;
 }
 
-.archive-filters { display: flex; gap: 10px; padding: 0 14px 8px; }
+.archive-filters { display: flex; gap: 10px; padding: 0 16px 8px; }
 .archive-filters label { flex: 1; min-width: 0; font-size: var(--font-small); }
 .archive-filters select { width: 100%; min-height: 36px; }
 .archive-breadcrumbs button + button::before { content: "/"; margin-right: 8px; color: var(--muted); }

@@ -8,6 +8,7 @@ import {
   Phone,
   Trash2,
   Truck,
+  MessageSquare,
 } from "lucide-react";
 import type { Order } from "../shared/orders";
 import { formatUzPhone } from "../shared/order-form";
@@ -19,6 +20,7 @@ type Props = {
   onEdit: (order: Order) => void;
   onRefuse: (order: Order) => void;
   onDelete: (order: Order) => void;
+  onOpenChat: (id: string) => void;
 };
 export default memo(function OrderCard({
   order,
@@ -26,6 +28,7 @@ export default memo(function OrderCard({
   onEdit,
   onRefuse,
   onDelete,
+  onOpenChat,
 }: Props) {
   const phone = formatUzPhone(order.phone);
   const type =
@@ -119,6 +122,14 @@ export default memo(function OrderCard({
         <p className="order-items">{order.items}</p>
       </div>
       <footer className="order-card-footer">
+        {order.conversationId && (
+          <button
+            type="button"
+            onClick={() => onOpenChat(order.conversationId!)}
+          >
+            <MessageSquare size={14} aria-hidden="true" />В чат
+          </button>
+        )}
         <strong className="order-money">
           {order.amount.toLocaleString("ru-RU")} <small>сум</small>
         </strong>

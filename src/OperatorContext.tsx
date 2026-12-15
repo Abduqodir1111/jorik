@@ -135,7 +135,10 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
     setSaveStatus("Сохранение…");
     const revision = ++version.current;
     if (timer.current) clearTimeout(timer.current);
-    if (conflict.current) return;
+    if (conflict.current) {
+      setSaveStatus("Шаблоны изменены на другом устройстве. Выберите версию.");
+      return;
+    }
     timer.current = setTimeout(() => {
       chain.current = chain.current
         .catch(() => {})

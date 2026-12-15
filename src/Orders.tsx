@@ -13,14 +13,7 @@ import { customerOrderHistory, nextDeliveryDate } from "../shared/order-form";
 import OrderCard from "./OrderCard";
 import { coalesceAsync } from "./refresh-queue";
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
-import {
-  Plus,
-  X,
-  Download,
-  Package,
-  Eye,
-  SlidersHorizontal,
-} from "lucide-react";
+import { Plus, X, Download, Eye, SlidersHorizontal } from "lucide-react";
 import { localDate, type Order, type OrderInput } from "../shared/orders";
 import type { Account, Conversation } from "../shared/types";
 import { exportToExcel, downloadDelivery } from "./orders-export";
@@ -83,10 +76,12 @@ export default function Orders({
   onPanelChange,
   accounts,
   conversations,
+  onOpenChat,
 }: {
   visible: boolean;
   accounts: Account[];
   conversations: Conversation[];
+  onOpenChat: (id: string) => void;
   context?: OrderContext;
   openRequest: number;
   closeRequest: number;
@@ -96,6 +91,18 @@ export default function Orders({
   const [orders, setOrders] = useState<Order[]>([]),
     [form, setForm] = useState<OrderInput | null>(null),
     [editing, setEditing] = useState<Order | null>(null);
+  const [historyOrders, setHistoryOrders] = useState<Order[]>([]);
+  const [filters, setFilters] = useState({
+    q: "",
+    source: "ALL",
+    type: "all",
+    from: "",
+    to: "",
+  });
+  const [offset, setOffset] = useState(0),
+    [total, setTotal] = useState(0),
+    [listBusy, setListBusy] = useState(false);
+  const loadRevision = useRef(0);
   const [formContext, setFormContext] = useState<OrderContext | undefined>();
   const [dayOpen, setDayOpen] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<{
@@ -119,27 +126,47 @@ export default function Orders({
   const historyDialog = useRef<HTMLDialogElement>(null),
     currentRequest = useRef(0);
   const load = useCallback(async () => {
+    const revision = ++loadRevision.current;
+    setListBusy(true);
     try {
-      const data = await request<Order[]>("");
+      const query = new URLSearchParams({
+        offset: String(offset),
+        limit: "50",
+        ...Object.fromEntries(
+          Object.entries(filters).filter(([, value]) => !!value),
+        ),
+      });
+      const page = await request<{ items: Order[]; total: number }>(
+        "/browse?" + query,
+      );
+      if (revision !== loadRevision.current) return;
+      const data = page.items;
+      setTotal(page.total);
+      if (offset && !data.length && page.total) {
+        setOffset(Math.floor((page.total - 1) / 50) * 50);
+        return;
+      }
       setOrders((old) =>
         JSON.stringify(old) === JSON.stringify(data) ? old : data,
       );
-      setOrdersLoaded(true);
     } catch (e) {
-      setError((e as Error).message);
+      if (revision === loadRevision.current) setError((e as Error).message);
+    } finally {
+      if (revision === loadRevision.current) setListBusy(false);
     }
-  }, []);
+  }, [filters, offset]);
   useEffect(() => {
     if (!visible && !form) return;
     let active = true;
     const update = coalesceAsync(async () => {
       if (active) await load();
     });
-    void update();
+    const timer = setTimeout(() => void update(), 250);
     const changed = () => void update();
     window.addEventListener("jorik:orders-changed", changed);
     return () => {
       active = false;
+      clearTimeout(timer);
       window.removeEventListener("jorik:orders-changed", changed);
     };
   }, [visible, !!form, load]);
@@ -152,6 +179,16 @@ export default function Orders({
           ? document.activeElement
           : null;
       try {
+        setOrdersLoaded(false);
+        const conversationId = order?.conversationId ?? ctx?.conversation.id;
+        setHistoryOrders(
+          conversationId
+            ? await request<Order[]>(
+                "?conversationId=" + encodeURIComponent(conversationId),
+              )
+            : [],
+        );
+        setOrdersLoaded(true);
         autoPhone.current = false;
         let linked = order?.conversationId
           ? conversations.find((c) => c.id === order.conversationId)
@@ -251,7 +288,7 @@ export default function Orders({
     if (!form?.conversationId || editing || !ordersLoaded || autoPhone.current)
       return;
     autoPhone.current = true;
-    const previous = orders.find(
+    const previous = historyOrders.find(
       (o) => !o.refused && o.conversationId === form.conversationId,
     );
     if (previous)
@@ -260,11 +297,25 @@ export default function Orders({
           ? { ...f, phone: previous.phone }
           : f,
       );
-  }, [form?.conversationId, editing, ordersLoaded, orders]);
+  }, [form?.conversationId, editing, ordersLoaded, historyOrders]);
   const phoneHistory = useMemo(
-    () => customerOrderHistory(orders, form?.phone ?? "", editing?.id),
-    [orders, form?.phone, editing?.id],
+    () => customerOrderHistory(historyOrders, form?.phone ?? "", editing?.id),
+    [historyOrders, form?.phone, editing?.id],
   );
+  useEffect(() => {
+    if (!form || !/^\+998\d{9}$/.test(form.phone)) return;
+    let active = true;
+    void request<Order[]>("?phone=" + encodeURIComponent(form.phone))
+      .then((data) => {
+        if (active) setHistoryOrders(data);
+      })
+      .catch((error) => {
+        if (active) setError((error as Error).message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [form?.phone]);
   const valid =
     !!form &&
     !!form.client.trim() &&
@@ -390,7 +441,16 @@ export default function Orders({
     exportLock.current = true;
     setExportDay(day);
     try {
-      await exportToExcel(orders, day);
+      const data = await request<Order[]>(
+        "/export?" +
+          new URLSearchParams({
+            startDate: day,
+            endDate: day,
+            source: "ALL",
+            scope: "all",
+          }),
+      );
+      await exportToExcel(data, day);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка экспорта");
     } finally {
@@ -405,9 +465,8 @@ export default function Orders({
           <header className="orders-heading">
             <div>
               <h1>
-                Заказы <small>{orders.length}</small>
+                Заказы <small>{total}</small>
               </h1>
-              <p>Доставка, самовывоз и почта · Storebooks и Mangastore</p>
             </div>
             <div className="orders-heading-actions">
               <button onClick={() => setAdvanced(true)}>
@@ -420,16 +479,85 @@ export default function Orders({
               </button>
             </div>
           </header>
+          <form
+            className="order-filters"
+            onSubmit={(e) => e.preventDefault()}
+            aria-label="Фильтры заказов"
+          >
+            <label>
+              Поиск
+              <input
+                type="search"
+                value={filters.q}
+                placeholder="Клиент, телефон или книга"
+                onChange={(e) => {
+                  setOffset(0);
+                  setFilters({ ...filters, q: e.target.value });
+                }}
+              />
+            </label>
+            <label>
+              Магазин
+              <select
+                value={filters.source}
+                onChange={(e) => {
+                  setOffset(0);
+                  setFilters({ ...filters, source: e.target.value });
+                }}
+              >
+                <option value="ALL">Все магазины</option>
+                <option>STOREBOOKS</option>
+                <option>MANGASTORE</option>
+              </select>
+            </label>
+            <label>
+              Получение
+              <select
+                value={filters.type}
+                onChange={(e) => {
+                  setOffset(0);
+                  setFilters({ ...filters, type: e.target.value });
+                }}
+              >
+                <option value="all">Все</option>
+                <option value="delivery">Доставка</option>
+                <option value="pickup">Самовывоз</option>
+                <option value="mail">Почта</option>
+              </select>
+            </label>
+            <label>
+              С
+              <input
+                type="date"
+                value={filters.from}
+                onChange={(e) => {
+                  setOffset(0);
+                  setFilters({ ...filters, from: e.target.value });
+                }}
+              />
+            </label>
+            <label>
+              По
+              <input
+                type="date"
+                value={filters.to}
+                min={filters.from || undefined}
+                onChange={(e) => {
+                  setOffset(0);
+                  setFilters({ ...filters, to: e.target.value });
+                }}
+              />
+            </label>
+          </form>
           {error && !form && (
             <p role="alert" className="orders-error">
               {error}
             </p>
           )}
-          {!orders.length && (
+          {!orders.length && !listBusy && (
             <div className="orders-empty">
-              <Package size={40} />
-              <h2>Здесь будут ваши заказы</h2>
-              <p>Оформите заказ из чата или добавьте его вручную.</p>
+              <h2>Заказы не найдены</h2>
+              <p>Измените фильтры или добавьте заказ.</p>
             </div>
           )}
           {groups.map(({ day, items, sheet }, index) => (
@@ -450,10 +578,26 @@ export default function Orders({
                     aria-label={`Предпросмотр доставок ${day}`}
                     disabled={!sheet.rows.length}
                     onClick={() =>
-                      setPreview({
-                        sheet,
-                        filter: { startDate: day, endDate: day, source: "ALL" },
-                      })
+                      void request<Order[]>(
+                        "/export?" +
+                          new URLSearchParams({
+                            startDate: day,
+                            endDate: day,
+                            source: "ALL",
+                            scope: "all",
+                          }),
+                      )
+                        .then((data) =>
+                          setPreview({
+                            sheet: generateDeliveryWorksheet(data),
+                            filter: {
+                              startDate: day,
+                              endDate: day,
+                              source: "ALL",
+                            },
+                          }),
+                        )
+                        .catch((e) => setError((e as Error).message))
                     }
                   >
                     <Eye size={16} />
@@ -483,11 +627,33 @@ export default function Orders({
                     onEdit={open}
                     onRefuse={refuseOrder}
                     onDelete={deleteOrder}
+                    onOpenChat={onOpenChat}
                   />
                 ))}
               </div>
             </DayAccordion>
           ))}
+          <nav className="order-pagination" aria-label="Страницы заказов">
+            <button
+              disabled={listBusy || offset === 0}
+              onClick={() => setOffset(Math.max(0, offset - 50))}
+            >
+              Назад
+            </button>
+            <span role="status">
+              {listBusy
+                ? "Загрузка…"
+                : total
+                  ? `${offset + 1}–${Math.min(total, offset + 50)} из ${total}`
+                  : "0 заказов"}
+            </span>
+            <button
+              disabled={listBusy || offset + 50 >= total}
+              onClick={() => setOffset(offset + 50)}
+            >
+              Далее
+            </button>
+          </nav>
         </section>
       )}
       {advanced && (
@@ -535,10 +701,11 @@ export default function Orders({
       <dialog
         ref={historyDialog}
         className="order-history"
+        aria-labelledby="order-history-title"
         onCancel={() => setHistory(false)}
       >
         <header>
-          <h2>История · {form?.phone}</h2>
+          <h2 id="order-history-title">Заказы {form?.phone}</h2>
           <button
             className="icon"
             aria-label="Закрыть историю"

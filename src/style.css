@@ -102,7 +102,7 @@ code {
 }
 .brand {
   font-size: 37px;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -3px;
   color: #214b3d;
   padding: 0 14px;
@@ -112,40 +112,6 @@ code {
   font-size: 24px;
   vertical-align: 3px;
   letter-spacing: -1px;
-}
-.workspace {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 32px 0;
-  padding: 12px 8px;
-  border-top: 1px solid #e0e5df;
-  border-bottom: 1px solid #e0e5df;
-  font-size: var(--font-body);
-}
-.workspace div {
-  flex: 1;
-}
-.workspace small {
-  display: block;
-  margin-top: 3px;
-}
-.workspace-icon {
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  background: #dce7d9;
-  width: 32px;
-  height: 34px;
-  color: #3a634a;
-  font-weight: 700;
-}
-.nav-label {
-  font-size: var(--font-caption);
-  font-weight: 650;
-  letter-spacing: 1.2px;
-  color: #96a096;
-  margin: 0 12px 14px;
 }
 .nav {
   display: flex;
@@ -172,28 +138,6 @@ code {
 .muted {
   margin-left: auto;
   color: #9ba59d;
-}
-.nav-divider {
-  height: 1px;
-  background: #dfe6dd;
-  margin: 22px 10px;
-}
-.account-filter {
-  display: flex;
-  align-items: center;
-  text-align: left;
-  gap: 10px;
-  padding: 12px 10px;
-  font-size: var(--font-body);
-  border-radius: 7px;
-  color: #718073;
-}
-.account-filter.chosen {
-  background: #e4ebe1;
-  color: #254938;
-}
-.account-filter .dot {
-  margin-left: auto;
 }
 .platform {
   width: 22px;
@@ -230,39 +174,6 @@ code {
 .dot.offline {
   background: #d59162;
 }
-.sidebar-bottom {
-  margin-top: auto;
-}
-.local-note {
-  font-size: var(--font-small);
-  color: #778a78;
-  padding: 18px 12px;
-}
-.local-note .dot {
-  margin-right: 5px;
-}
-.local-note small {
-  display: block;
-  margin: 5px 0 0 14px;
-  font-size: var(--font-caption);
-}
-.profile {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border-top: 1px solid #dfe5dc;
-  padding: 18px 0;
-  width: 100%;
-  text-align: left;
-}
-.profile div {
-  flex: 1;
-  font-size: var(--font-small);
-}
-.profile small {
-  display: block;
-  margin-top: 3px;
-}
 .avatar {
   display: inline-flex;
   align-items: center;
@@ -292,11 +203,6 @@ code {
   background: #e3ece4;
   color: #749780;
 }
-.profile .avatar {
-  width: 32px;
-  height: 32px;
-  font-size: var(--font-small);
-}
 main {
   flex: 1;
   min-width: 0;
@@ -314,15 +220,7 @@ main {
   justify-content: space-between;
   font-size: var(--font-body);
 }
-.breadcrumb {
-  color: #95a099;
-}
-.slash {
-  margin: 0 15px;
-  color: #c8cfca;
-}
-.demo-label,
-.real-label {
+.demo-label {
   display: inline-block;
   color: #927347;
   background: #f7f0df;
@@ -332,11 +230,6 @@ main {
   font-size: var(--font-caption);
   font-weight: 550;
   white-space: nowrap;
-}
-.real-label {
-  color: #507861;
-  background: #eff7f1;
-  border-color: #d9ebde;
 }
 .inbox {
   display: flex;
@@ -390,40 +283,6 @@ main {
   padding: 11px 0;
   font-size: var(--font-small);
 }
-.tabs {
-  display: flex;
-  margin: 18px 22px 0;
-  border-bottom: 1px solid #e9ede8;
-  gap: 20px;
-}
-.tabs button {
-  padding: 10px 0;
-  color: #9ba59d;
-  font-size: var(--font-small);
-  border-bottom: 2px solid transparent;
-}
-.tabs button.selected {
-  color: #315b46;
-  border-bottom-color: #315b46;
-  font-weight: 650;
-}
-.list-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 17px 23px;
-  font-size: var(--font-caption);
-  color: #a0a89f;
-}
-.list-meta label {
-  display: flex;
-  flex-direction: row;
-  gap: 5px;
-  align-items: center;
-}
-.list-meta input {
-  accent-color: #315b46;
-}
 .conversation-scroll {
   overflow: auto;
   flex: 1;
@@ -465,11 +324,6 @@ main {
   font-size: var(--font-caption);
   color: #99a496;
 }
-.conversation-account {
-  font-size: var(--font-caption);
-  color: #94a18e;
-  margin-top: 5px;
-}
 .preview {
   display: flex;
   gap: 7px;
@@ -494,15 +348,6 @@ main {
   color: #fff;
   border-radius: 5px;
   padding: 2px 5px;
-}
-.list-footer {
-  font-size: var(--font-caption);
-  color: #99a594;
-  padding: 16px 23px;
-  border-top: 1px solid #e9ede6;
-}
-.list-footer .dot {
-  margin-right: 6px;
 }
 .chat {
   flex: 1;
@@ -729,29 +574,11 @@ main {
   margin: auto;
   max-width: 500px;
 }
-.empty-icon {
-  display: grid;
-  place-items: center;
-  background: #edf2e7;
-  border: 1px solid #dfe9d4;
-  border-radius: 22px;
-  width: 76px;
-  height: 76px;
-  margin: 0 auto 25px;
-  color: #748f5f;
-}
 .chat-empty h2 {
   font-size: 21px;
   color: #4c6640;
   font-weight: 500;
   margin-bottom: 12px;
-}
-.keyboard-hint {
-  display: inline-block;
-  margin-top: 24px;
-  font-size: var(--font-caption);
-  letter-spacing: 1px;
-  color: #9aab8d;
 }
 .error-banner,
 .connection-alert {
@@ -943,8 +770,7 @@ dd {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  background:
-    radial-gradient(ellipse at 20% 15%, #e1e9d9, transparent 55%), #f4f6ef;
+  background: var(--canvas);
 }
 .login-card {
   width: 440px;
@@ -953,7 +779,8 @@ dd {
   background: #ffffffb8;
   border: 1px solid white;
   border-radius: 20px;
-  box-shadow: 0 25px 100px #344b3910;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  border: 1px solid var(--line);
 }
 .login .brand {
   padding: 0;
@@ -982,16 +809,19 @@ dd {
   margin-bottom: 15px;
 }
 .login-password {
+  margin-bottom: 16px;
   position: relative;
 }
 .login-password input {
+  margin-bottom: 0;
   width: 100%;
   padding-right: 48px;
 }
 .login-password .password-toggle {
   position: absolute;
-  right: 5px;
-  top: 4px;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
   padding: 8px;
   border: 0;
   background: transparent;
@@ -1099,13 +929,6 @@ audio {
     font-size: 14px;
     vertical-align: 1px;
   }
-  .workspace,
-  .nav-label,
-  .account-filter,
-  .nav-divider,
-  .local-note {
-    display: none;
-  }
   .nav {
     font-size: 0;
     justify-content: center;
@@ -1117,13 +940,6 @@ audio {
   .nav .count,
   .nav .muted {
     display: none;
-  }
-  .profile div,
-  .profile > svg {
-    display: none;
-  }
-  .profile {
-    justify-content: center;
   }
   .topbar {
     padding: 0 18px;
@@ -1156,10 +972,6 @@ audio {
     height: 62px;
     min-height: 62px;
     padding: 0 12px;
-  }
-  .breadcrumb,
-  .slash {
-    display: none;
   }
   .demo-label {
     font-size: var(--font-caption);
@@ -1259,23 +1071,6 @@ main {
 
 .sidebar {
   overflow-y: auto;
-}
-@media (max-height: 800px) {
-  .workspace {
-    margin: 20px 0;
-  }
-  .nav-divider {
-    margin: 14px 10px;
-  }
-  .account-filter {
-    padding: 9px 10px;
-  }
-  .local-note {
-    padding: 12px;
-  }
-  .profile {
-    padding: 12px 0;
-  }
 }
 .telegram-connect {
   border-top: 1px solid #e3eadf;
@@ -1465,20 +1260,10 @@ main {
 .inbox-page .list-heading {
   margin: 16px 16px;
 }
-.inbox-page .tabs {
-  margin-top: 8px;
-}
-.inbox-page .list-meta {
-  padding-top: 9px;
-  padding-bottom: 9px;
-}
 .inbox-page .conversation {
   min-height: 82px;
   padding: 12px 14px;
   gap: 9px;
-}
-.inbox-page .list-footer {
-  padding: 10px 16px;
 }
 @media (min-width: 851px) {
   .app .sidebar {
@@ -1658,10 +1443,4 @@ main {
 .platform.large .platform-icon {
   width: 24px;
   height: 24px;
-}
-.conversation-account .platform-icon {
-  width: 13px;
-  height: 13px;
-  vertical-align: -2px;
-  margin-right: 3px;
 }
