@@ -32,7 +32,7 @@ export class ArchiveIndex {
   error: string | null = null;
   constructor(
     readonly roots: ArchiveRoot[],
-    readonly maxEntries = 100000,
+    readonly maxEntries = 200000,
     private readonly database?: DB,
   ) {
     this.storage = new ArchiveSearchStore(database);

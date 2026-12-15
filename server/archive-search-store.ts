@@ -141,7 +141,10 @@ export class ArchiveSearchStore {
         )
         .all(expression, ...args, cap) as Candidate[];
     }
-    if (rows.length < cap) {
+    if (
+      rows.length < offset + limit &&
+      !rows.some((row) => row.folded === text)
+    ) {
       // Keep fuzzy spelling and substrings as a bounded fallback to prefix FTS.
       const pairs = [
         ...new Set(
