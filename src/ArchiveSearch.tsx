@@ -314,7 +314,7 @@ export default function ArchiveSearch({
                 (!status?.enabled
                   ? "Архив не подключён"
                   : status.updatedAt
-                    ? `В архиве: ${status.count}`
+                    ? `В архиве: ${status.count.toLocaleString("ru-RU")}`
                     : "Подготавливаем индекс…")}
             <button
               title="Обновить индекс"
@@ -343,6 +343,11 @@ export default function ArchiveSearch({
             className="archive-results"
             aria-busy={loading || catalogLoading}
           >
+            {q.trim().length < 2 && !loading && !error && (
+              <p className="archive-hint">
+                Введите минимум 2 символа для поиска.
+              </p>
+            )}
             {(loading || catalogLoading) && (
               <p className="archive-hint">
                 <Loader size={16} /> Ищем…

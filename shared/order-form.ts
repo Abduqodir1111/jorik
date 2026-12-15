@@ -54,3 +54,9 @@ export function recentDeliveryAddress(orders: Order[]) {
       (o.address || o.coordinates),
   );
 }
+
+export function formatUzPhone(phone: string) {
+  return /^\+998\d{9}$/.test(phone)
+    ? `+998 ${nationalPhoneMask(phone)}`
+    : phone;
+}

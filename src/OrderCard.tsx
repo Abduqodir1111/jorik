@@ -10,6 +10,7 @@ import {
   Truck,
 } from "lucide-react";
 import type { Order } from "../shared/orders";
+import { formatUzPhone } from "../shared/order-form";
 import StoreBadge from "./StoreBadge";
 
 type Props = {
@@ -26,10 +27,7 @@ export default memo(function OrderCard({
   onRefuse,
   onDelete,
 }: Props) {
-  const phone = order.phone.replace(
-    /^\+998(\d{2})(\d{3})(\d{2})(\d{2})$/,
-    "+998 ($1) $2-$3-$4",
-  );
+  const phone = formatUzPhone(order.phone);
   const type =
     order.deliveryType === "mail"
       ? "Почта"
@@ -92,7 +90,7 @@ export default memo(function OrderCard({
         {order.additionalPhone && (
           <a href={`tel:${order.additionalPhone}`}>
             <Phone size={14} aria-hidden="true" />
-            {order.additionalPhone} <small>доп.</small>
+            {formatUzPhone(order.additionalPhone)} <small>доп.</small>
           </a>
         )}
         <div className="order-card-logistics">

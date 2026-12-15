@@ -1,4 +1,5 @@
 import { useId, useRef, useLayoutEffect, type ReactNode } from "react";
+import { pluralOrders } from "../shared/orders";
 import { ChevronDown } from "lucide-react";
 export default function DayAccordion({
   title,
@@ -39,7 +40,7 @@ export default function DayAccordion({
         >
           <ChevronDown size={18} className={open ? "is-open" : ""} />
           <h2>{title}</h2>
-          <span>{count} заказов</span>
+          <span>{pluralOrders(count)}</span>
         </button>
         <div className="day-actions">{actions}</div>
       </header>

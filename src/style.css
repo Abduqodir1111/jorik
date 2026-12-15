@@ -1503,6 +1503,9 @@ main {
 }
 
 .account-name-form {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   margin-top: 14px;
 }
 .account-name-form label {
@@ -1512,12 +1515,13 @@ main {
 }
 .account-name-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
 .account-name-row input {
-  min-width: 0;
-  flex: 1;
+  min-width: min(160px, 100%);
+  flex: 1 1 160px;
   font-weight: 600;
 }
 .account-name-row button {

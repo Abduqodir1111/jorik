@@ -1,18 +1,27 @@
 .inbox-page .composer-input {
-  position: relative;
+  display: flex;
+  align-items: flex-end;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
 }
 .inbox-page .composer .composer-input textarea {
   display: block;
+  flex: 1;
+  min-width: 0;
   width: 100%;
-  padding-right: 52px;
+  border: 0;
+  border-radius: inherit;
+  padding: 10px 12px;
+  line-height: 20px;
+  overflow-y: hidden;
 }
 .emoji-toggle {
-  position: absolute;
-  right: 12px;
-  bottom: 4px;
+  flex-shrink: 0;
+  margin: 4px 6px 4px 0;
   display: grid;
   place-items: center;
   width: 32px;
@@ -146,3 +155,6 @@
 .emoji-popover button {
   touch-action: manipulation;
 }
+
+.inbox-page .composer-input:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.inbox-page .composer-input textarea:focus-visible { outline: none; }

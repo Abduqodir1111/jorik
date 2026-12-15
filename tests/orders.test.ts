@@ -1,3 +1,4 @@
+import { pluralOrders } from "../shared/orders.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -228,4 +229,11 @@ test("Mail orders persist separately without address fields and join the courier
     await ctx.app.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Russian order counts agree for units, teens and compound numbers", () => {
+  const forms = ["заказов", "заказ", "заказа", "заказа", "заказов", "заказов", "заказов", "заказов", "заказ", "заказа", "заказов"];
+  [0, 1, 2, 4, 5, 11, 12, 14, 21, 22, 25].forEach((count, i) => {
+    assert.equal(pluralOrders(count), `${count} ${forms[i]}`);
+  });
 });

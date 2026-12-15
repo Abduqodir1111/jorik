@@ -764,6 +764,20 @@ export default function App() {
         inputRef.current?.focus({ preventScroll: true });
     }
   }, [sending, page]);
+  const composerValue = editing?.text ?? drafts[selected ?? ""] ?? "";
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const resize = () => {
+      input.style.height = "40px";
+      input.style.height = `${Math.min(112, input.scrollHeight)}px`;
+      input.style.overflowY = input.scrollHeight > 112 ? "auto" : "hidden";
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(input.parentElement!);
+    return () => observer.disconnect();
+  }, [composerValue, selected, page]);
   async function send(override?: string) {
     if (
       !c ||
@@ -1471,18 +1485,22 @@ export default function App() {
                   </div>
                   <div className="quick-replies flex gap-2 mb-2">
                     <span className="quick-replies-label">Шаблоны:</span>
-                    {slots.map((slot, i) => (
-                      <button
-                        key={slot.id}
-                        className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300"
-                        title={slot.text || "Настройте этот слот в настройках"}
-                        onClick={() =>
-                          slot.text ? insertTemplate(i) : setPage("settings")
-                        }
-                      >
-                        {slot.title || `+ Слот ${i + 1}`}
-                      </button>
-                    ))}
+                    <div className="quick-reply-slots">
+                      {slots.map((slot, i) => (
+                        <button
+                          key={slot.id}
+                          className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300"
+                          title={
+                            slot.text || "Настройте этот слот в настройках"
+                          }
+                          onClick={() =>
+                            slot.text ? insertTemplate(i) : setPage("settings")
+                          }
+                        >
+                          {slot.title || `+ Слот ${i + 1}`}
+                        </button>
+                      ))}
+                    </div>
                     <button
                       className="ml-auto"
                       onClick={() => {

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   customerOrderHistory,
+  formatUzPhone,
   nextDeliveryDate,
   nationalPhoneMask,
   phoneCaret,
@@ -144,4 +145,10 @@ test("New order delivery dates use the local weekday calendar, including Sunday 
     if (previousTZ === undefined) delete process.env.TZ;
     else process.env.TZ = previousTZ;
   }
+});
+
+test("Order card phone formatting preserves valid national digits and unknown legacy formats", () => {
+  assert.equal(formatUzPhone("+998901234567"), "+998 (90) 123-45-67");
+  assert.equal(formatUzPhone("901234567"), "901234567");
+  assert.equal(formatUzPhone(""), "");
 });

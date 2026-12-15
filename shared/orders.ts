@@ -52,3 +52,12 @@ export function courierRows(orders: Order[], date: string) {
     source: "ALL",
   }).rows;
 }
+
+export function pluralOrders(count: number) {
+  const hundred = Math.abs(count) % 100;
+  const ten = hundred % 10;
+  if (hundred >= 11 && hundred <= 14) return `${count} заказов`;
+  if (ten === 1) return `${count} заказ`;
+  if (ten >= 2 && ten <= 4) return `${count} заказа`;
+  return `${count} заказов`;
+}

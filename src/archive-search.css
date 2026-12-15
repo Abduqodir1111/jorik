@@ -141,6 +141,7 @@
 }
 .archive-input {
   display: flex;
+  flex-direction: row;
   gap: 8px;
   align-items: center;
   padding: 10px 12px;
@@ -148,6 +149,12 @@
   border: 1px solid var(--line, #e2e8f0);
   border-radius: 10px;
 }
+.archive-input:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.archive-input input:focus-visible { outline: none; }
 .archive-input input {
   min-width: 0;
   flex: 1;
@@ -244,8 +251,11 @@
 }
 @media (max-width: 767px) {
   .archive-drawer {
-    width: calc(100vw - 16px);
-    border-radius: 16px 0 0 16px;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
   }
   .sidebar .rail-button.theme-nav {
     display: none;

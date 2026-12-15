@@ -1,3 +1,4 @@
+import { pluralOrders } from "../shared/orders";
 import { isOrderReport } from "../shared/order-report";
 import { useEffect, useRef, useState } from "react";
 import { Copy, Download, X } from "lucide-react";
@@ -60,7 +61,8 @@ export default function PreviewModal({
               : "Предпросмотр доставок"}
           </h2>
           <small>
-            {filter.startDate} — {filter.endDate} · {sheet.rows.length} заказов
+            {filter.startDate} — {filter.endDate} ·{" "}
+            {pluralOrders(sheet.rows.length)}
           </small>
         </div>
         <div className="delivery-modal-actions">

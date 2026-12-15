@@ -462,10 +462,18 @@
   font-size: var(--font-body);
   line-height: 1.2;
 }
-.compact-order-form .add-phone { justify-self:start; padding:0; color:var(--accent); font-size:var(--font-body); }
+.compact-order-form .add-phone { align-self:flex-start; padding:0; color:var(--accent); font-size:var(--font-body); }
 .optional-phone-field { position:relative; padding-right:30px; min-width:0; }
 .optional-phone-remove { position:absolute; right:0; top:24px; padding:5px; color:var(--muted); }
 @media (max-width: 767px) {
   .compact-order-form .type-segments { height: auto; }
   .compact-order-form .type-segments button { min-height: 44px; }
+}
+
+.compact-order-drawer .compact-order-form select {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  line-height: normal;
+  padding: 0 28px 0 10px;
 }

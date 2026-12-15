@@ -7,7 +7,17 @@
   border-radius: 16px;
   background: var(--surface);
   color: var(--ink);
+  overflow: hidden;
+}
+.conversation-trash-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.conversation-trash-list {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .conversation-trash-dialog::backdrop {
   background: rgb(0 0 0 / 45%);
@@ -15,6 +25,7 @@
 .conversation-trash-dialog header,
 .conversation-trash-dialog footer {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 10px;
   justify-content: space-between;
