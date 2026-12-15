@@ -34,7 +34,7 @@ export class ArchiveIndex {
   error: string | null = null;
   constructor(
     readonly roots: ArchiveRoot[],
-    readonly maxEntries = 30000,
+    readonly maxEntries = 100000,
   ) {}
   list() {
     return [...this.entries.values()];
@@ -64,7 +64,7 @@ export class ArchiveIndex {
   async load(file: string) {
     try {
       const stat = await fs.stat(file);
-      if (stat.size > 12 * 1024 * 1024) return false;
+      if (stat.size > 48 * 1024 * 1024) return false;
       const saved = JSON.parse(await fs.readFile(file, "utf8"));
       const roots = await this.resolvedRoots();
       if (
@@ -159,7 +159,7 @@ export class ArchiveIndex {
                 : null;
             if (type) {
               if (next.length >= this.maxEntries)
-                throw new Error("Архив превышает безопасный размер индекса");
+                throw new Error(`Архив превышает лимит индекса (${this.maxEntries.toLocaleString("ru-RU")}).`);
               next.push({
                 id: createHash("sha256")
                   .update(full)
@@ -187,8 +187,9 @@ export class ArchiveIndex {
       this.entries = map;
       this.updatedAt = new Date().toISOString();
       return true;
-    } catch {
-      this.error =
+    } catch (error) {
+      console.error("Archive index build failed", {code: (error as NodeJS.ErrnoException)?.code, message: error instanceof Error ? error.message : "UnknownError"});
+      this.error = error instanceof Error && error.message.startsWith("Архив превышает") ? error.message :
         "Не удалось обновить архив. Проверьте доступ к папкам и размер индекса.";
       return false;
     } finally {

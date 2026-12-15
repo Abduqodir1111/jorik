@@ -135,3 +135,10 @@ test("OPDS bounds parallel upstream searches and releases slots after timeouts",
   await assert.rejects(service.search("third"), /вовремя/);
   assert.equal(active, 0);
 });
+
+test("Archive index capacity can accommodate growth beyond thirty thousand records", async () => {
+  const {ArchiveIndex} = await import("../server/archive-index.js");
+  const index = new ArchiveIndex([]);
+  try { assert.ok(index.maxEntries >= 100000); }
+  finally { index.close(); }
+});
