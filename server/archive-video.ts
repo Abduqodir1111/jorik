@@ -94,6 +94,13 @@ export class ArchiveVideo {
   private readonly readers = new Map<string, number>();
   lease(file: string) {
     this.readers.set(file, (this.readers.get(file) ?? 0) + 1);
+    if (
+      path.dirname(path.resolve(file)) === path.resolve(this.cacheDir) &&
+      /^[a-f0-9]{64}\.chat\.mp4$/.test(path.basename(file))
+    ) {
+      const now = new Date();
+      void fs.utimes(file, now, now).catch(() => {});
+    }
     let released = false;
     return () => {
       if (released) return;
@@ -159,7 +166,8 @@ export class ArchiveVideo {
     return undefined;
   }
   prepare(id: string, priority = false) {
-    if (this.stopped) return Promise.reject(new Error("Подготовка остановлена"));
+    if (this.stopped)
+      return Promise.reject(new Error("Подготовка остановлена"));
     const existing = this.pending.get(id);
     if (existing) {
       if (priority) {
