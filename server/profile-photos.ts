@@ -39,9 +39,7 @@ export function registerProfilePhotos(
         if (!task) {
           task = (async () => {
             let data: Buffer | null = null;
-            try {
-              data = await limited(req.params.id);
-            } catch {}
+            data = await limited(req.params.id);
             if (data) {
               try {
                 if (data.length > 2 * 1024 * 1024) data = null;
@@ -61,8 +59,18 @@ export function registerProfilePhotos(
         }
         try {
           bytes = await task;
+        } catch {
+          if (bytes)
+            return reply
+              .header("Cache-Control", "private, max-age=30")
+              .type(imageMime(bytes)!)
+              .send(bytes);
+          return reply
+            .code(503)
+            .send({ error: "Фото профиля временно недоступно" });
         } finally {
-          pending.delete(req.params.id);
+          if (pending.get(req.params.id) === task)
+            pending.delete(req.params.id);
         }
       }
       if (!bytes)

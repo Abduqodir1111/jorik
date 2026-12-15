@@ -370,7 +370,7 @@ export default function App() {
     inputRef.current?.focus();
   }, []);
   const [localAccess, setLocalAccess] = useState(false);
-  const notificationSound = useNotificationSound();
+  const notificationSound = useNotificationSound(auth);
   const [inboxSync] = useState(() => new InboxSyncClient((url) => api(url)));
   const refreshOnceRef = useRef<() => Promise<void>>(async () => {});
   const refreshQueue = useRef<(() => Promise<void>) | null>(null);
@@ -448,7 +448,8 @@ export default function App() {
     try {
       await task;
     } finally {
-      historyRequests.current.delete(id);
+      if (historyRequests.current.get(id) === task)
+        historyRequests.current.delete(id);
     }
   }
   useEffect(() => {
@@ -484,15 +485,19 @@ export default function App() {
   }, [auth]);
   useEffect(() => {
     api("/auth-status")
-      .then((s) => {
-        setConfigured(s.configured);
-        setMode(s.mode);
+      .then(async (status) => {
+        setConfigured(status.configured);
+        setMode(status.mode);
+        if (status.authenticated) await refresh();
+        else {
+          setAuth(false);
+          setLoading(false);
+        }
       })
-      .catch(report);
-    refresh().catch(() => {
-      setAuth(false);
-      setLoading(false);
-    });
+      .catch(() => {
+        setAuth(false);
+        setLoading(false);
+      });
   }, []);
   useEffect(() => {
     if (!auth) return;
@@ -593,11 +598,20 @@ export default function App() {
       active = false;
     };
   }, [selected]);
+  const selectedUnread =
+    conversations.find((conversation) => conversation.id === selected)
+      ?.unread ?? 0;
   const visibleIncomingId = messages
     .filter((m) => m.direction === "in" && m.conversationId === selected)
     .at(-1)?.id;
   useEffect(() => {
-    if (!selected || page !== "inbox" || historyLoading || !visibleIncomingId)
+    if (
+      !selected ||
+      page !== "inbox" ||
+      historyLoading ||
+      !visibleIncomingId ||
+      selectedUnread === 0
+    )
       return;
     const markVisibleRead = () => {
       if (document.visibilityState !== "visible") return;
@@ -610,7 +624,7 @@ export default function App() {
     document.addEventListener("visibilitychange", markVisibleRead);
     return () =>
       document.removeEventListener("visibilitychange", markVisibleRead);
-  }, [selected, page, historyLoading, visibleIncomingId]);
+  }, [selected, page, historyLoading, visibleIncomingId, selectedUnread]);
   useLayoutEffect(() => {
     followLatest.current = true;
     setShowLatest(false);

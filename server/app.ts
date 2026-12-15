@@ -193,17 +193,28 @@ export async function createApp(opts: {
         console.info("Meta webhook account", accountId, "handled", handled);
       total += handled;
     }
+    const events = [
+      ...(entry?.messaging || []),
+      ...(entry?.standby || []),
+      ...(entry?.changes || []).map((change: any) => change.value),
+    ];
+    if (!total && events.some((event) => event?.message?.mid || event?.read))
+      throw new Error("Не найден получатель или формат сообщения Meta");
     return total;
   };
-  const inbox = metaWebhookInbox(db, receiveMeta, () =>
-    [...instagrams.keys()]
-      .filter((id) => instagramOptions.get(id)?.receiveMode === "webhook")
-      .every(
-        (id) =>
-          !!db
-            .prepare("SELECT 1 FROM instagram_identity WHERE account_id=?")
-            .get(id),
-      ),
+  const inbox = metaWebhookInbox(
+    db,
+    receiveMeta,
+    () =>
+      [...instagrams.keys()]
+        .filter((id) => instagramOptions.get(id)?.receiveMode === "webhook")
+        .some(
+          (id) =>
+            !!db
+              .prepare("SELECT 1 FROM instagram_identity WHERE account_id=?")
+              .get(id),
+        ),
+    (write) => store.transaction(write),
   );
   await registerMetaWebhook(app, {
     verifyToken: opts.metaWebhook?.verifyToken ?? "",
@@ -236,7 +247,12 @@ export async function createApp(opts: {
     reply.header("Cache-Control", "no-store");
     const origin = req.headers.origin;
     if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && origin) {
-      const u = new URL(origin);
+      let u: URL;
+      try {
+        u = new URL(origin);
+      } catch {
+        return reply.code(403).send({ error: "Недопустимый источник запроса" });
+      }
       const localOrigin =
         ["127.0.0.1", "localhost"].includes(u.hostname) &&
         ["5173", String(process.env.PORT ?? 3001)].includes(u.port);
@@ -291,7 +307,12 @@ export async function createApp(opts: {
       });
     }
   });
-  app.get("/api/auth-status", async () => ({
+  app.get("/api/auth-status", async (req) => ({
+    authenticated:
+      !!opts.localAccess ||
+      !!db
+        .prepare("SELECT 1 FROM sessions WHERE token_hash=? AND expires_at>?")
+        .get(hashToken(req.cookies.session ?? ""), Date.now()),
     configured: !!db.prepare("SELECT 1 FROM owner").get(),
     mode: opts.mode,
     localAccess: !!opts.localAccess,
@@ -687,7 +708,8 @@ export async function createApp(opts: {
     return inboxSnapshots.read(since, stateEpoch);
   });
   app.get("/api/search", async (req) => {
-    const { q } = z.object({ q: z.string().max(200) }).parse(req.query);
+    const { q } = z.object({ q: z.string().trim().max(200) }).parse(req.query);
+    if (!q) return { ids: [] };
     const rows = db
       .prepare(
         "SELECT DISTINCT conversation_id AS id FROM messages WHERE deleted_at IS NULL AND instr(search_fold(text), ?) > 0",
@@ -798,6 +820,7 @@ export async function createApp(opts: {
             { id: string; created_at: string; rowid: number } | undefined);
       if (!unread && throughId && !boundary)
         throw new Error("Сообщение для прочтения не найдено");
+      if (!unread && conv.unread === 0) return { ok: true };
       const remainingUnread = () => {
         const current = store.conversation(conv.id).unread;
         if (!boundary) return 0;

@@ -1234,7 +1234,7 @@ export class TelegramIntegration {
     try {
       return await task;
     } finally {
-      this.photos.delete(key);
+      if (this.photos.get(key) === task) this.photos.delete(key);
     }
   }
   private fileRequests = new Map<

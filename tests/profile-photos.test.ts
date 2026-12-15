@@ -56,3 +56,39 @@ test("Profile photos: coalesced download, bounded cache, missing-photo fallback 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("A transient provider failure does not cache a missing avatar", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jorik-avatar-retry-"));
+  const db = openDb(dir, "demo"),
+    store = new Store(db),
+    app = Fastify();
+  const id = store.incoming("telegram-1", {
+    externalConversationId: "test",
+    externalMessageId: "1",
+    name: "Test",
+    username: "test",
+    text: "Hello",
+  });
+  let attempts = 0;
+  registerProfilePhotos(app, store, async () => {
+    if (++attempts === 1) throw new Error("temporary");
+    return Buffer.from([255, 216, 255, 0]);
+  });
+  try {
+    await app.inject("/api/conversations/" + id + "/avatar");
+    assert.equal(
+      db
+        .prepare("SELECT 1 FROM profile_photos WHERE conversation_id=?")
+        .get(id),
+      undefined,
+    );
+    assert.equal(
+      (await app.inject("/api/conversations/" + id + "/avatar")).statusCode,
+      200,
+    );
+  } finally {
+    await app.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1189,7 +1189,8 @@ export class InstagramIntegration {
     try {
       await task;
     } finally {
-      this.seenRequests.delete(conversationId);
+      if (this.seenRequests.get(conversationId) === task)
+        this.seenRequests.delete(conversationId);
     }
   }
 
@@ -1259,7 +1260,9 @@ export class InstagramIntegration {
         ? this.store.message(m.conversationId, m.replyToId)?.externalId
         : undefined;
       if (m.replyToId && !replyMid)
-        throw new SendFailure("Сообщение для ответа больше недоступно в Jorik.");
+        throw new SendFailure(
+          "Сообщение для ответа больше недоступно в Jorik.",
+        );
       let message: unknown = { text: m.text };
       const archive = this.store.db
         .prepare(

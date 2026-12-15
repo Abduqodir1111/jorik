@@ -17,9 +17,40 @@ const conversationSelect = `SELECT c.id,c.account_id AS accountId,c.external_id 
 export class Store {
   constructor(
     public db: DB,
-    public changed: () => void = () => {},
-    public notifyIncoming: (event?: IncomingNotification) => void = () => {},
+    private readonly onChanged: () => void = () => {},
+    private readonly onIncoming: (
+      event?: IncomingNotification,
+    ) => void = () => {},
   ) {}
+  private notifications: (() => void)[] | undefined;
+  private afterCommit(effect: () => void) {
+    if (this.notifications) this.notifications.push(effect);
+    else effect();
+  }
+  changed = () => this.afterCommit(this.onChanged);
+  notifyIncoming = (event?: IncomingNotification) =>
+    this.afterCommit(() => this.onIncoming(event));
+  transaction<T>(write: () => T): T {
+    const parent = this.notifications;
+    const effects: (() => void)[] = [];
+    this.notifications = effects;
+    let result: T;
+    try {
+      result = this.db.transaction(write)();
+    } finally {
+      this.notifications = parent;
+    }
+    if (parent) parent.push(...effects);
+    else
+      for (const effect of effects) {
+        try {
+          effect();
+        } catch {
+          console.warn("Committed notification failed");
+        }
+      }
+    return result;
+  }
   prepareArchiveVideo?: (
     entryId: string,
     expectedKey?: string | null,
@@ -47,7 +78,8 @@ export class Store {
   }
   account(id: string) {
     const a = this.accounts().find((a) => a.id === id);
-    if (!a) throw new Error("Аккаунт не найден");
+    if (!a)
+      throw Object.assign(new Error("Аккаунт не найден"), { statusCode: 404 });
     return a;
   }
   conversations(): Conversation[] {
@@ -63,7 +95,8 @@ export class Store {
   conversation(id: string) {
     const c = this.db.prepare(conversationSelect + " WHERE c.id=?").get(id) as
       Conversation | undefined;
-    if (!c) throw new Error("Диалог не найден");
+    if (!c)
+      throw Object.assign(new Error("Диалог не найден"), { statusCode: 404 });
     return { ...c, needsReply: c.unread > 0 };
   }
   revealForIncoming(id: string, createdAt: string, live = false) {
