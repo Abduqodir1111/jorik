@@ -1,5 +1,5 @@
 import ConversationTrash from "./ConversationTrash";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Plus,
   Trash2,
@@ -58,11 +58,33 @@ export default function SettingsView({
     updateTemplate,
     saveStatus,
     saveSlots,
+    templatesConflict,
+    resolveTemplates,
+    moveTemplate,
   } = useOperator();
   const [retrying, setRetrying] = useState(false);
   const [name, setName] = useState(ownerName),
     [busy, setBusy] = useState(false),
     [result, setResult] = useState("");
+  const previousOwnerName = useRef(ownerName);
+  useEffect(() => {
+    const previous = previousOwnerName.current;
+    setName((current) => (current === previous ? ownerName : current));
+    previousOwnerName.current = ownerName;
+  }, [ownerName]);
+  async function resolveQuickReplies(keepLocal: boolean) {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await resolveTemplates(keepLocal);
+    } catch (error) {
+      setResult(
+        error instanceof Error ? error.message : "Не удалось обновить шаблоны",
+      );
+    } finally {
+      setRetrying(false);
+    }
+  }
   async function save() {
     if (busy) return;
     if (!name.trim()) {
@@ -84,10 +106,9 @@ export default function SettingsView({
   }
   const saveButton = (label: string) => (
     <button
-      type="button"
+      type="submit"
       className="primary settings-save"
       disabled={busy || !name.trim()}
-      onClick={() => void save()}
     >
       <Save size={15} />
       {busy ? "Сохраняем…" : label}
@@ -156,6 +177,11 @@ export default function SettingsView({
             </button>
           )}
           {push.status && <p role="status">{push.status}</p>}
+          {!push.hint && !push.ready && push.status && (
+            <button type="button" onClick={push.retry}>
+              Повторить подготовку уведомлений
+            </button>
+          )}
         </section>
         <section className="settings-card preferences-card">
           <header>
@@ -167,11 +193,11 @@ export default function SettingsView({
           </header>
           <div className="preferences-grid">
             <div>
-              <label>Размер текста сообщений</label>
+              <span id="message-size-label">Размер текста сообщений</span>
               <div
                 className="settings-segments"
                 role="group"
-                aria-label="Размер текста"
+                aria-labelledby="message-size-label"
               >
                 {[14, 15, 18].map((size) => (
                   <button
@@ -186,7 +212,7 @@ export default function SettingsView({
               </div>
             </div>
             <div>
-              <label>Звуковое уведомление</label>
+              <span>Звуковое уведомление</span>
               <div className="sound-controls">
                 <button
                   type="button"
@@ -214,13 +240,13 @@ export default function SettingsView({
           </div>
           <div className="theme-row">
             <div>
-              <label>Цветовое оформление</label>
+              <span id="theme-label">Цветовое оформление</span>
               <p>Выберите удобную тему для работы.</p>
             </div>
             <div
               className="settings-segments"
               role="group"
-              aria-label="Цветовое оформление"
+              aria-labelledby="theme-label"
             >
               <button
                 type="button"
@@ -262,6 +288,24 @@ export default function SettingsView({
             {slots.map((slot, i) => (
               <fieldset key={slot.id}>
                 <legend>Слот {i + 1}</legend>
+                <div className="template-order">
+                  <button
+                    type="button"
+                    aria-label={`Переместить шаблон ${i + 1} вверх`}
+                    disabled={i === 0}
+                    onClick={() => moveTemplate(slot.id, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Переместить шаблон ${i + 1} вниз`}
+                    disabled={i === slots.length - 1}
+                    onClick={() => moveTemplate(slot.id, 1)}
+                  >
+                    ↓
+                  </button>
+                </div>
                 {quickReplyHotkey(i) && <kbd>{quickReplyHotkey(i)}</kbd>}
                 <button
                   type="button"
@@ -313,26 +357,50 @@ export default function SettingsView({
             {saveStatus ||
               "Быстрые ответы автоматически сохраняются на сервере."}
           </small>
-          {saveStatus && !["Сохранено", "Сохранение…"].includes(saveStatus) && (
-            <button
-              type="button"
-              className="secondary template-save-retry"
-              disabled={retrying}
-              onClick={async () => {
-                if (retrying) return;
-                setRetrying(true);
-                try {
-                  await saveSlots();
-                } catch {
-                  /* The shared save status contains the error. */
-                } finally {
-                  setRetrying(false);
-                }
-              }}
-            >
-              {retrying ? "Сохраняем…" : "Повторить сохранение шаблонов"}
-            </button>
+          {templatesConflict && (
+            <div role="alert">
+              <p>
+                Шаблоны изменены другим продавцом. Ваши правки сохранены в
+                форме.
+              </p>
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void resolveQuickReplies(false)}
+              >
+                Загрузить с сервера
+              </button>
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void resolveQuickReplies(true)}
+              >
+                Перезаписать моими шаблонами
+              </button>
+            </div>
           )}
+          {!templatesConflict &&
+            saveStatus &&
+            !["Сохранено", "Сохранение…"].includes(saveStatus) && (
+              <button
+                type="button"
+                className="secondary template-save-retry"
+                disabled={retrying}
+                onClick={async () => {
+                  if (retrying) return;
+                  setRetrying(true);
+                  try {
+                    await saveSlots();
+                  } catch {
+                    /* The shared save status contains the error. */
+                  } finally {
+                    setRetrying(false);
+                  }
+                }}
+              >
+                {retrying ? "Сохраняем…" : "Повторить сохранение шаблонов"}
+              </button>
+            )}
         </section>
         <section className="settings-card profile-card">
           <header>
@@ -348,8 +416,8 @@ export default function SettingsView({
               void save();
             }}
           >
-            <label>
-              Отображаемое имя
+            <div>
+              <label htmlFor="owner-display-name">Отображаемое имя</label>
               <div className="profile-name-row">
                 <input
                   required
@@ -360,12 +428,13 @@ export default function SettingsView({
                     setName(e.target.value);
                     setResult("");
                   }}
+                  id="owner-display-name"
                   aria-label="Отображаемое имя"
                   placeholder="Имя владельца или оператора"
                 />
                 {saveButton("Сохранить имя")}
               </div>
-            </label>
+            </div>
           </form>
           <p role="status">
             {result && (

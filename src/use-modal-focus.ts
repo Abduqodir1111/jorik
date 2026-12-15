@@ -1,10 +1,14 @@
 import { useEffect, useRef, type RefObject } from "react";
 
 /** Close before unmounting so native dialogs can release their modal focus. */
-export function useModalFocus(dialog: RefObject<HTMLDialogElement | null>) {
+export function useModalFocus(
+  dialog: RefObject<HTMLDialogElement | null>,
+  enabled = true,
+) {
   const pending = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (pending.current !== undefined) cancelAnimationFrame(pending.current);
+    if (!enabled) return;
     const origin = document.activeElement;
     const element = dialog.current;
     element?.showModal();
@@ -16,5 +20,5 @@ export function useModalFocus(dialog: RefObject<HTMLDialogElement | null>) {
         }
       });
     };
-  }, [dialog]);
+  }, [dialog, enabled]);
 }

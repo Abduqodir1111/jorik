@@ -16,12 +16,9 @@ export default function AccountName({
   const [error, setError] = useState("");
   const previous = useRef({ name: account.name, color: account.color });
   useEffect(() => {
-    setName((current) =>
-      current === previous.current.name ? account.name : current,
-    );
-    setColor((current) =>
-      current === previous.current.color ? account.color : current,
-    );
+    const prior = previous.current;
+    setName((current) => (current === prior.name ? account.name : current));
+    setColor((current) => (current === prior.color ? account.color : current));
     previous.current = { name: account.name, color: account.color };
   }, [account.name, account.color]);
   return (

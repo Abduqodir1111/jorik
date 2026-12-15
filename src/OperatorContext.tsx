@@ -1,3 +1,5 @@
+import { api, ApiError } from "./api";
+import type { InboxState } from "../shared/inbox-sync";
 import {
   createContext,
   useContext,
@@ -22,6 +24,9 @@ const Context = createContext<{
   hydrate: (value?: string, serverVersion?: string) => void;
   saveStatus: string;
   saveSlots: () => Promise<void>;
+  templatesConflict: boolean;
+  resolveTemplates: (keepLocal: boolean) => Promise<void>;
+  moveTemplate: (id: string, direction: -1 | 1) => void;
   dark: boolean;
   toggleTheme: () => void;
 }>(null!);
@@ -53,6 +58,8 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
       return false;
     }
   });
+  const [templatesConflict, setTemplatesConflict] = useState(false);
+  const conflict = useRef(false);
   const latest = useRef(slots),
     dirty = useRef(false),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null),
@@ -85,14 +92,41 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
       : {}),
   });
   async function persist(next: QuickReply[]) {
-    const r = await fetch("/api/quick-replies", {
-      method: "PUT",
-      headers: headers(),
-      body: JSON.stringify(next),
-    });
-    const data = await r.json();
-    if (!r.ok) throw Error(data.error || "Не удалось сохранить быстрые ответы");
-    serverVersion.current = data.version;
+    if (conflict.current)
+      throw new Error("Выберите способ разрешения конфликта шаблонов.");
+    try {
+      const data = await api<{ version: string }>(
+        "/quick-replies",
+        "PUT",
+        next,
+        undefined,
+        headers(),
+      );
+      serverVersion.current = data.version;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        conflict.current = true;
+        setTemplatesConflict(true);
+        throw new Error(
+          "Шаблоны изменены другим продавцом. Выберите, какой вариант сохранить.",
+        );
+      }
+      throw error;
+    }
+  }
+  async function resolveTemplates(keepLocal: boolean) {
+    if (timer.current) clearTimeout(timer.current);
+    await chain.current.catch(() => {});
+    const remote = await api<InboxState>("/state");
+    serverVersion.current = remote.quickRepliesVersion;
+    conflict.current = false;
+    setTemplatesConflict(false);
+    if (keepLocal) await saveSlots();
+    else {
+      dirty.current = false;
+      hydrate(remote.settings.quickReplies, remote.quickRepliesVersion);
+      setSaveStatus("Сохранено");
+    }
   }
   function changeTemplates(next: QuickReply[]) {
     latest.current = next;
@@ -101,6 +135,7 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
     setSaveStatus("Сохранение…");
     const revision = ++version.current;
     if (timer.current) clearTimeout(timer.current);
+    if (conflict.current) return;
     timer.current = setTimeout(() => {
       chain.current = chain.current
         .catch(() => {})
@@ -126,7 +161,22 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
       { id: crypto.randomUUID(), title: "", text: "" },
     ]);
   }
+  function moveTemplate(id: string, direction: -1 | 1) {
+    const from = latest.current.findIndex((slot) => slot.id === id);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= latest.current.length) return;
+    const next = [...latest.current];
+    [next[from], next[to]] = [next[to], next[from]];
+    changeTemplates(next);
+  }
   function removeTemplate(id: string) {
+    const slot = latest.current.find((slot) => slot.id === id);
+    if (
+      slot &&
+      (slot.title.trim() || slot.text.trim()) &&
+      !window.confirm("Удалить заполненный шаблон?")
+    )
+      return;
     changeTemplates(latest.current.filter((s) => s.id !== id));
   }
   function updateTemplate(id: string, field: "title" | "text", value: string) {
@@ -157,7 +207,7 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
   }
   useEffect(() => {
     const flush = () => {
-      if (dirty.current)
+      if (dirty.current && !conflict.current)
         void fetch("/api/quick-replies", {
           method: "PUT",
           headers: headers(),
@@ -183,6 +233,9 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
         hydrate,
         saveStatus,
         saveSlots,
+        templatesConflict,
+        resolveTemplates,
+        moveTemplate,
         dark,
         toggleTheme: () => setDark((x) => !x),
       }}

@@ -361,3 +361,6 @@
 @media (max-width: 1024px) {
   #settings-account-connections .account-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.template-order { display: flex; gap: 6px; margin-bottom: 8px; }
+.template-order button { min-width: 32px; min-height: 32px; border: 1px solid var(--line); border-radius: 6px; }

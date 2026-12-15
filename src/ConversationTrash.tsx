@@ -192,6 +192,7 @@ export default function ConversationTrash() {
   const dialog = useRef<HTMLDialogElement>(null),
     lock = useRef(false),
     sequence = useRef(0);
+  useModalFocus(dialog, open);
   async function load(next?: string) {
     const run = ++sequence.current;
     setBusy(true);
@@ -220,7 +221,6 @@ export default function ConversationTrash() {
   }
   useEffect(() => {
     if (open) {
-      dialog.current?.showModal();
       void load();
     }
     return () => {
@@ -258,6 +258,9 @@ export default function ConversationTrash() {
           ref={dialog}
           className="conversation-trash-dialog"
           aria-label="Удалённые диалоги"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !busy) setOpen(false);
+          }}
           onCancel={(e) => {
             e.preventDefault();
             if (!busy) setOpen(false);
