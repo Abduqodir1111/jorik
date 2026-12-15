@@ -1349,10 +1349,6 @@ export class InstagramIntegration {
         }
       }
       if (m.attachments.length && !archive) {
-        if (m.replyToId)
-          throw new SendFailure(
-            "В Instagram отправьте изображение отдельно от цитаты.",
-          );
         if (m.text)
           throw new SendFailure(
             "В Instagram отправьте фото и текст отдельными сообщениями.",

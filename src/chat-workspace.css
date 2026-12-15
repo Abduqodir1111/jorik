@@ -241,3 +241,11 @@
   .chat-header .create-order span { display: none; }
   .chat-header .create-order { padding: 8px; }
 }
+
+.inbox-page .chat { position: relative; }
+.latest-messages {
+  position: absolute; right: 16px; bottom: calc(var(--composer-height, 200px) + 12px); z-index: 5;
+  display: grid; place-items: center; width: 42px; height: 42px;
+  background: var(--surface); color: var(--accent); border: 1px solid var(--line);
+  border-radius: 50%; box-shadow: 0 2px 8px #0002;
+}

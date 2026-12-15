@@ -1,3 +1,4 @@
+import { messageCaption } from "./message-content";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Pencil, Reply, Trash2, Copy } from "lucide-react";
@@ -34,7 +35,8 @@ export default function MessageActions({
     lock = useRef(false);
   const [position, setPosition] = useState({ x, y }),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [confirmDelete, setConfirmDelete] = useState(false);
   const canAct =
     platform === "telegram" && !!m.externalId && m.status === "sent";
   const canOwn = canAct && m.direction === "out";
@@ -54,11 +56,22 @@ export default function MessageActions({
     const close = () => onClose();
     document.addEventListener("pointerdown", away, true);
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
+    const userScroll = (event: Event) => {
+      if (!menu.current?.contains(event.target as Node)) onClose();
+    };
+    window.addEventListener("wheel", userScroll, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("touchmove", userScroll, {
+      passive: true,
+      capture: true,
+    });
     return () => {
       document.removeEventListener("pointerdown", away, true);
       window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("wheel", userScroll, true);
+      window.removeEventListener("touchmove", userScroll, true);
     };
   }, [onClose]);
   async function perform(action: () => Promise<void>) {
@@ -121,13 +134,21 @@ export default function MessageActions({
               disabled={busy}
               aria-label={`Реакция ${emoji}`}
               aria-pressed={
-                m.reactions?.some((r) => r.emoji === emoji && r.chosen) || false
+                m.reactions?.some(
+                  (r) =>
+                    r.emoji.replace(/\uFE0F/g, "") ===
+                      emoji.replace(/\uFE0F/g, "") && r.chosen,
+                ) || false
               }
               onClick={() =>
                 void perform(() =>
                   onReact(
                     m,
-                    m.reactions?.some((r) => r.emoji === emoji && r.chosen)
+                    m.reactions?.some(
+                      (r) =>
+                        r.emoji.replace(/\uFE0F/g, "") ===
+                          emoji.replace(/\uFE0F/g, "") && r.chosen,
+                    )
                       ? null
                       : emoji,
                   ),
@@ -152,7 +173,7 @@ export default function MessageActions({
           Ответить
         </button>
       )}
-      {m.text && (
+      {messageCaption(m) && (
         <button
           role="menuitem"
           disabled={busy}
@@ -182,10 +203,13 @@ export default function MessageActions({
           role="menuitem"
           className="destructive"
           disabled={busy}
-          onClick={() => void perform(() => onDelete(m))}
+          onClick={() => {
+            if (confirmDelete) void perform(() => onDelete(m));
+            else setConfirmDelete(true);
+          }}
         >
           <Trash2 size={16} />
-          Удалить у всех
+          {confirmDelete ? "Подтвердить удаление у всех" : "Удалить у всех"}
         </button>
       )}
       {error && <p role="alert">{error}</p>}

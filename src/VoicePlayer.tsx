@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Play, Pause } from "lucide-react";
 import type { Attachment } from "../shared/types";
+let activeAudio: HTMLAudioElement | null = null;
 const stamp = (n: number) =>
   `${Math.floor((Number.isFinite(n) ? n : 0) / 60)}:${String(Math.floor((Number.isFinite(n) ? n : 0) % 60)).padStart(2, "0")}`;
 export default function VoicePlayer({
@@ -19,6 +20,13 @@ export default function VoicePlayer({
       tg &&
       ["audio/ogg", "audio/opus"].includes(a.mime) &&
       !document.createElement("audio").canPlayType('audio/ogg; codecs="opus"'),
+  );
+  useEffect(
+    () => () => {
+      if (activeAudio === audio.current) activeAudio = null;
+      audio.current?.pause();
+    },
+    [],
   );
   const source = fallback && tg ? a.url + "?compatible=1" : a.url;
   async function toggle() {
@@ -40,7 +48,11 @@ export default function VoicePlayer({
         ref={audio}
         src={source}
         preload="none"
-        onPlay={() => setPlaying(true)}
+        onPlay={() => {
+          if (activeAudio && activeAudio !== audio.current) activeAudio.pause();
+          activeAudio = audio.current;
+          setPlaying(true);
+        }}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
         onTimeUpdate={() => setPosition(audio.current?.currentTime || 0)}

@@ -1,3 +1,5 @@
+import { compatibleImage } from "./image-upload";
+import { replyPreview } from "./message-content";
 import { InboxSyncClient } from "./inbox-sync";
 import {
   ConversationActions,
@@ -48,6 +50,7 @@ import {
   Search,
   Settings,
   ArrowLeft,
+  ArrowDown,
   Info,
   Plus,
   Reply,
@@ -211,7 +214,9 @@ export default function App() {
   const cacheMode = useRef<string | null>(null);
   const historyPages = useRef(new Map<string, number>());
   const [moreHistory, setMoreHistory] = useState<Record<string, boolean>>({});
-  const [historyPaging, setHistoryPaging] = useState(false);
+  const [historyPagingId, setHistoryPagingId] = useState<string | null>(null);
+  const historyPaging = historyPagingId === selected;
+  const [showLatest, setShowLatest] = useState(false);
   const historyRequests = useRef(new Map<string, Promise<void>>());
   const syncRequests = useRef(new Map<string, Promise<void>>());
   const followLatest = useRef(true);
@@ -608,6 +613,7 @@ export default function App() {
   }, [selected, page, historyLoading, visibleIncomingId]);
   useLayoutEffect(() => {
     followLatest.current = true;
+    setShowLatest(false);
     chatScrollTop.current = 0;
   }, [selected]);
   useLayoutEffect(() => {
@@ -772,10 +778,16 @@ export default function App() {
       input.style.height = "40px";
       input.style.height = `${Math.min(112, input.scrollHeight)}px`;
       input.style.overflowY = input.scrollHeight > 112 ? "auto" : "hidden";
+      const composer = input.closest<HTMLElement>(".composer-wrap");
+      composer
+        ?.closest<HTMLElement>(".chat")
+        ?.style.setProperty("--composer-height", `${composer.offsetHeight}px`);
     };
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(input.parentElement!);
+    const composer = input.closest(".composer-wrap");
+    if (composer) observer.observe(composer);
     return () => observer.disconnect();
   }, [composerValue, selected, page]);
   async function send(override?: string) {
@@ -794,12 +806,6 @@ export default function App() {
     const attachment = override === undefined ? uploads[c.id] : undefined;
     const replyTarget = override === undefined ? replyTargets[c.id] : undefined;
     if (!content.trim() && !attachment) return;
-    if (attachment && a.platform === "instagram" && replyTarget) {
-      setError(
-        "В Instagram отправьте изображение отдельно от текстовой цитаты.",
-      );
-      return;
-    }
     if (attachment && a.platform === "instagram" && content.trim()) {
       setError("В Instagram отправьте фото и текст отдельными сообщениями.");
       return;
@@ -862,23 +868,26 @@ export default function App() {
   async function attach(file?: File) {
     if (!file || !c || uploading) return;
     if (
-      !["image/jpeg", "image/png"].includes(file.type) ||
+      !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
       file.size > 8 * 1024 * 1024
     ) {
-      setError("Выберите изображение JPG или PNG размером до 8 МБ.");
+      setError("Выберите изображение JPG, PNG или WebP размером до 8 МБ.");
       return;
     }
     const id = c.id;
     setUploading(true);
     try {
+      const prepared = await compatibleImage(file);
+      if (prepared.size > 8 * 1024 * 1024)
+        throw new Error("Изображение после преобразования превышает 8 МБ.");
       const data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(",")[1]);
         reader.onerror = reject;
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(prepared);
       });
       const saved = await api(`/conversations/${id}/uploads`, "POST", {
-        name: file.name,
+        name: prepared.name,
         data,
       });
       setUploads((old) => ({ ...old, [id]: saved }));
@@ -1402,8 +1411,10 @@ export default function App() {
                     const el = e.currentTarget;
                     if (page !== "inbox") return;
                     chatScrollTop.current = el.scrollTop;
-                    followLatest.current =
-                      el.scrollHeight - el.clientHeight - el.scrollTop < 48;
+                    const distance =
+                      el.scrollHeight - el.clientHeight - el.scrollTop;
+                    followLatest.current = distance < 48;
+                    setShowLatest(distance > 200);
                   }}
                 >
                   <div className="messages-content">
@@ -1416,8 +1427,8 @@ export default function App() {
                         disabled={historyPaging}
                         onClick={async () => {
                           if (historyPaging) return;
-                          setHistoryPaging(true);
                           const id = selected;
+                          setHistoryPagingId(id);
                           const el = bottom.current?.closest(".messages");
                           const height = el?.scrollHeight || 0,
                             top = el?.scrollTop || 0;
@@ -1433,9 +1444,18 @@ export default function App() {
                                 el.scrollTop = top + el.scrollHeight - height;
                             });
                           } catch (e) {
+                            historyPages.current.set(
+                              id,
+                              Math.max(
+                                1,
+                                (historyPages.current.get(id) || 2) - 1,
+                              ),
+                            );
                             report(e);
                           } finally {
-                            setHistoryPaging(false);
+                            setHistoryPagingId((current) =>
+                              current === id ? null : current,
+                            );
                           }
                         }}
                       >
@@ -1457,6 +1477,19 @@ export default function App() {
                     <div ref={bottom} />
                   </div>
                 </div>
+                {showLatest && (
+                  <button
+                    className="latest-messages"
+                    aria-label="К последним сообщениям"
+                    onClick={() => {
+                      followLatest.current = true;
+                      bottom.current?.scrollIntoView({ block: "end" });
+                      setShowLatest(false);
+                    }}
+                  >
+                    <ArrowDown size={20} />
+                  </button>
+                )}
                 <div className="composer-wrap">
                   {draftConflicts.includes(c.id) && (
                     <div role="alert" className="draft-conflict">
@@ -1539,13 +1572,8 @@ export default function App() {
                     <div className="reply-strip border-l-4 border-blue-500">
                       <Reply size={16} />
                       <div>
-                        <b>
-                          Ответ на сообщение
-                          {a.platform === "instagram"
-                            ? " · текстовая цитата"
-                            : ""}
-                        </b>
-                        <span>{replyTargets[c.id]?.text}</span>
+                        <b>Ответ на сообщение</b>
+                        <span>{replyPreview(replyTargets[c.id]!)}</span>
                       </div>
                       <button
                         aria-label="Отменить ответ"
@@ -1597,7 +1625,28 @@ export default function App() {
                         value={editing?.text ?? drafts[c.id] ?? ""}
                         readOnly={sending}
                         onFocus={() => setComposerFocused(true)}
-                        onBlur={() => setComposerFocused(false)}
+                        onBlur={(e) => {
+                          if (!(
+                            e.relatedTarget instanceof Element &&
+                            e.relatedTarget.closest(
+                              ".composer-wrap, .emoji-popover",
+                            )
+                          ))
+                            setComposerFocused(false);
+                        }}
+                        onPaste={(e) => {
+                          if (sending || uploading || editing) return;
+                          const item = [...e.clipboardData.items].find(
+                            (item) =>
+                              item.kind === "file" &&
+                              item.type.startsWith("image/"),
+                          );
+                          const file = item?.getAsFile();
+                          if (file) {
+                            e.preventDefault();
+                            void attach(file);
+                          }
+                        }}
                         onChange={(e) => {
                           if (editing) {
                             setEditing({ ...editing, text: e.target.value });
@@ -1636,7 +1685,8 @@ export default function App() {
                           if (
                             e.key === "Enter" &&
                             !e.shiftKey &&
-                            !e.nativeEvent.isComposing
+                            !e.nativeEvent.isComposing &&
+                            !window.matchMedia("(pointer: coarse)").matches
                           ) {
                             e.preventDefault();
                             if (editing) void saveEdit();
@@ -1660,7 +1710,7 @@ export default function App() {
                       <input
                         ref={fileInput}
                         type="file"
-                        accept="image/jpeg,image/png"
+                        accept="image/jpeg,image/png,image/webp"
                         hidden
                         onChange={(e) => {
                           void attach(e.target.files?.[0]);

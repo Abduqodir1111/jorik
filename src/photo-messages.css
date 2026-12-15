@@ -41,3 +41,20 @@
   background: transparent;
   color: var(--muted);
 }
+
+.photo-preview { max-width: 100%; }
+.photo-only .video-attachment { margin: 0; }
+.photo-only .video-attachment video { display: block; border-radius: 12px; max-width: 100%; }
+.inbox-page .bubble.photo-only:has(video) .message-meta,
+.inbox-page .bubble.photo-only:has(.message-reactions) .message-meta,
+.inbox-page .bubble.photo-only:has(.message-quote) .message-meta {
+  position: static; width: fit-content; margin: 4px 0 0 auto;
+}
+.photo-only .message-quote { margin-bottom: 6px; background: var(--hover); color: var(--ink); }
+.inbox-page .bubble.media-caption { padding: 0; overflow: hidden; }
+.media-caption .photo-attachment, .media-caption .video-attachment { margin: 0; }
+.media-caption .photo-preview { border: 0; border-radius: 0; background: transparent; }
+.media-caption video { display: block; max-width: 100%; }
+.media-caption > .message-caption, .media-caption > .message-quote,
+.media-caption > .message-reactions { margin: 10px 12px; }
+.inbox-page .bubble.media-caption > .message-meta { margin: 4px 12px 8px; }

@@ -232,6 +232,7 @@ test("Instagram: image upload then send uses same account and preserves ambiguit
       sends++;
       const body = JSON.parse(options.body as string);
       assert.equal(body.recipient.id, "client");
+      assert.deepEqual(body.reply_to, { mid: "incoming" });
       assert.equal(body.message.attachment.payload.attachment_id, "asset");
       if (sends > 1) throw new Error("lost confirmation");
       return Response.json({ message_id: "sent" });
@@ -277,12 +278,18 @@ test("Instagram: image upload then send uses same account and preserves ambiguit
       jpeg,
       new Date().toISOString(),
     );
-    store.enqueue(cid, "", randomUUID(), { uploadId });
+    store.enqueue(cid, "", randomUUID(), {
+      uploadId,
+      replyToId: store.messages(cid)[0].id,
+    });
     await store.tick();
     assert.equal(uploads, 1);
     assert.equal(sends, 1);
     assert.equal(store.messages(cid).at(-1)?.status, "sent");
-    store.enqueue(cid, "", randomUUID(), { uploadId });
+    store.enqueue(cid, "", randomUUID(), {
+      uploadId,
+      replyToId: store.messages(cid)[0].id,
+    });
     await store.tick();
     await store.tick();
     assert.equal(sends, 2);

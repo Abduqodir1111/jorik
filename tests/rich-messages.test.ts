@@ -377,3 +377,41 @@ test("SSE delivers a targeted message update without a new incoming notification
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Media captions remain separate from reply and reaction metadata", async () => {
+  const { mediaOnly, messageCaption, replyPreview } =
+    await import("../src/message-content.js");
+  const base: import("../shared/types.js").Message = {
+    id: "m",
+    conversationId: "c",
+    externalId: "remote",
+    direction: "in",
+    status: "sent",
+    createdAt: new Date().toISOString(),
+    text: "Видео Instagram",
+    error: null,
+    attachments: [
+      {
+        kind: "video",
+        url: "/video",
+        name: "Видео",
+        mime: "video/mp4",
+        size: 10,
+      },
+    ],
+    replyToId: "original",
+    reactions: [{ emoji: "❤", count: 1, chosen: true }],
+  };
+  assert.equal(mediaOnly(base), true);
+  assert.equal(messageCaption(base), "");
+  assert.equal(replyPreview(base), "Видео");
+  assert.equal(mediaOnly({ ...base, text: "Первые страницы книги" }), false);
+  assert.equal(
+    messageCaption({ ...base, text: "Первые страницы книги" }),
+    "Первые страницы книги",
+  );
+  assert.equal(
+    mediaOnly({ ...base, status: "error", error: "Недоступно" }),
+    false,
+  );
+});
