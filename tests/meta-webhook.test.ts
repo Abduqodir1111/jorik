@@ -256,6 +256,10 @@ test("Broken Meta events are retained after bounded attempts and notify only aft
       db.prepare(
         "UPDATE meta_webhook_inbox SET available_at=0 WHERE digest='broken'",
       ).run();
+      inbox.enqueue(
+        { object: "instagram", entry: [{ id: "broken" }] },
+        "broken",
+      );
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
     assert.equal(received, 10);

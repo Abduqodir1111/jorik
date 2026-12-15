@@ -1,3 +1,4 @@
+import { queueWorker } from "./queue-worker.js";
 import { cachedTelegramArchiveMedia } from "./telegram-archive-media.js";
 import { archiveProgress } from "./archive-progress.js";
 import { ArchivePdfMetadata } from "./archive-pdf.js";
@@ -386,6 +387,7 @@ export function registerArchive(
         Date.now(),
       );
     store.archiveJobChanged(getJob(id));
+    worker?.kick();
     return reply.code(202).send(getJob(id));
   });
   app.get("/api/archive/jobs", async () => progress.list());
@@ -429,7 +431,7 @@ export function registerArchive(
       );
     },
   );
-  let worker: ReturnType<typeof setInterval> | undefined;
+  let worker: ReturnType<typeof queueWorker> | undefined;
   app.addHook("onListen", async () => {
     if (opts?.roots.length) {
       timer = setTimeout(() => {
@@ -443,12 +445,25 @@ export function registerArchive(
             Date.now() - Date.parse(index.updatedAt) > 86400000
           )
             await rebuild();
-          if (!stopped) nextScan();
+          if (!stopped) {
+            nextScan();
+            worker?.kick();
+          }
         })();
       }, 1500);
       timer.unref();
-      worker = setInterval(() => void tick(), 1000);
-      worker.unref();
+      worker = queueWorker(
+        () => tick(),
+        () =>
+          index.updatedAt &&
+          store.db
+            .prepare(
+              "SELECT 1 FROM archive_jobs WHERE state='preparing' LIMIT 1",
+            )
+            .get()
+            ? Date.now()
+            : null,
+      );
     }
   });
   app.addHook("preClose", async () => {
@@ -456,7 +471,7 @@ export function registerArchive(
     shutdown.abort();
     index.close();
     clearTimeout(timer);
-    clearInterval(worker);
+    worker?.close();
     await video.close();
     await activeJob;
     await scan;

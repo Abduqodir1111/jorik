@@ -1,3 +1,4 @@
+import { queueWorker } from "./queue-worker.js";
 import { InboxSnapshots } from "./inbox-sync.js";
 import type { InboxState } from "../shared/inbox-sync.js";
 import compress from "@fastify/compress";
@@ -1110,14 +1111,22 @@ export async function createApp(opts: {
         : reply.sendFile("index.html"),
     );
   }
-  const timer =
+  const messageWorker =
     opts.worker === false
       ? undefined
-      : setInterval(() => {
-          void store
-            .tick()
-            .catch(() => console.warn("Message queue tick failed"));
-        }, 500);
+      : queueWorker(
+          () => store.tick(),
+          () => {
+            if (store.busy) return null;
+            const next = db
+              .prepare(
+                "SELECT MIN(available_at) due FROM outbox WHERE state='queued'",
+              )
+              .get() as { due: number | null };
+            return next.due;
+          },
+        );
+  store.queueChanged = () => messageWorker?.kick();
   const pushTimer =
     opts.worker === false
       ? undefined
@@ -1131,13 +1140,13 @@ export async function createApp(opts: {
     await push.close();
     clearTimeout(publishTimer);
     inbox.close();
-    clearInterval(timer);
+    messageWorker?.close();
     for (const c of clients) c.end();
     await Promise.all([...telegrams.values()].map((t) => t.close()));
     await Promise.all([...instagrams.values()].map((i) => i.close()));
   });
   app.addHook("onClose", async () => {
-    clearInterval(timer);
+    messageWorker?.close();
     for (const c of clients) c.end();
     while (store.busy) await new Promise((r) => setTimeout(r, 10));
     db.close();

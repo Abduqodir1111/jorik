@@ -51,6 +51,7 @@ export class Store {
       }
     return result;
   }
+  queueChanged: () => void = () => {};
   prepareArchiveVideo?: (
     entryId: string,
     expectedKey?: string | null,
@@ -398,6 +399,7 @@ export class Store {
           id,
         );
       this.changed();
+      this.afterCommit(this.queueChanged);
       return mid;
     })();
   }
@@ -405,6 +407,7 @@ export class Store {
   async tick() {
     if (this.busy) return;
     this.busy = true;
+    let processed = false;
     try {
       const job = this.db
         .prepare(
@@ -419,6 +422,7 @@ export class Store {
           }
         | undefined;
       if (!job) return;
+      processed = true;
       const c = this.conversation(job.conversation_id),
         a = this.account(c.accountId),
         adapter = this.resolveAdapter(a),
@@ -489,6 +493,7 @@ export class Store {
       this.changed();
     } finally {
       this.busy = false;
+      if (processed) this.queueChanged();
     }
   }
 }
