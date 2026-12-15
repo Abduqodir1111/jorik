@@ -34,6 +34,7 @@ export default function ArchiveBrowser({
   canSend,
   busy,
   sendStatus,
+  sharingConfigured,
   onSend,
   onClose,
 }: {
@@ -42,6 +43,7 @@ export default function ArchiveBrowser({
   canSend: boolean;
   busy: boolean;
   sendStatus: string;
+  sharingConfigured: boolean;
   onSend: () => void;
   onClose: () => void;
 }) {
@@ -228,12 +230,20 @@ export default function ArchiveBrowser({
             </button>
           )}
           <a
+            aria-disabled={!sharingConfigured}
+            onClick={(event) => {
+              if (!sharingConfigured) event.preventDefault();
+            }}
             href={"/archive-open.html?id=" + encodeURIComponent(entry.id)}
             target="_blank"
             rel="noopener noreferrer"
           >
             <ExternalLink size={15} />
-            {folder ? "Поделиться исходной папкой" : "Поделиться ссылкой"}
+            {sharingConfigured
+              ? folder
+                ? "Поделиться исходной папкой"
+                : "Поделиться ссылкой"
+              : "Общий доступ не настроен"}
           </a>
         </div>
         <div className="archive-browser-scroll">
@@ -277,18 +287,17 @@ export default function ArchiveBrowser({
                     <ExternalLink size={15} /> Открыть PDF в новой вкладке
                   </a>
                 </div>
-              ) : (
+              ) : !mediaError ? (
                 <video
                   key={entry.id + preview.relativePath}
                   className="archive-player"
                   src={url("file", entry.id, preview.relativePath)}
                   controls
-                  autoPlay
                   playsInline
                   preload="metadata"
                   onError={() => setMediaError(true)}
                 />
-              )}
+              ) : null}
               {mediaError && (
                 <p role="alert" className="archive-browser-error">
                   Не удалось показать файл в браузере. Попробуйте скачать
@@ -333,6 +342,10 @@ export default function ArchiveBrowser({
                   .filter(Boolean)
                   .map((part, n, parts) => (
                     <button
+                      disabled={n === parts.length - 1}
+                      aria-current={
+                        n === parts.length - 1 ? "location" : undefined
+                      }
                       key={n}
                       onClick={() => navigate(parts.slice(0, n + 1).join("/"))}
                     >
@@ -380,11 +393,8 @@ export default function ArchiveBrowser({
                             setMediaError(false);
                           }}
                         >
-                          <img
+                          <ArchiveThumbnail
                             src={url("thumb", entry.id, e.relativePath)}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
                           />
                           <span>{e.name}</span>
                         </button>
@@ -472,5 +482,41 @@ export default function ArchiveBrowser({
         </div>
       </div>
     </dialog>
+  );
+}
+
+function ArchiveThumbnail({ src }: { src: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    setAttempt(0);
+    setFailed(false);
+    return () => clearTimeout(timer.current);
+  }, [src]);
+  if (failed)
+    return (
+      <span aria-label="Миниатюра недоступна">
+        <FileText size={24} />
+      </span>
+    );
+  return (
+    <img
+      src={src + (attempt ? "&retry=" + attempt : "")}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => {
+        if (attempt >= 2) {
+          setFailed(true);
+          return;
+        }
+        clearTimeout(timer.current);
+        timer.current = setTimeout(
+          () => setAttempt((value) => value + 1),
+          1000 * (attempt + 1),
+        );
+      }}
+    />
   );
 }

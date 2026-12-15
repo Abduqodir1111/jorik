@@ -1,3 +1,4 @@
+import { api } from "./api";
 import { useEffect, useState } from "react";
 type Status = {
   ready: boolean;
@@ -24,21 +25,12 @@ export default function TelegramConnect({
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  async function request(path: string, body?: unknown) {
-    const res = await fetch(
-      "/api/telegram/" + path + "?account=" + encodeURIComponent(accountId),
-      {
-        method: body === undefined ? "GET" : "POST",
-        headers:
-          body === undefined
-            ? undefined
-            : { "Content-Type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      },
+  function request(path: string, body?: unknown) {
+    return api<Status>(
+      "/telegram/" + path + "?account=" + encodeURIComponent(accountId),
+      body === undefined ? "GET" : "POST",
+      body,
     );
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? "Запрос не выполнен");
-    return data;
   }
   useEffect(() => {
     if (!active) return;
@@ -48,14 +40,19 @@ export default function TelegramConnect({
         .then((s) => {
           if (mounted) setStatus(s);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (mounted) setError("Не удалось обновить состояние Telegram.");
+        });
     void update();
-    const timer = setInterval(update, 2000);
+    const timer = setInterval(
+      update,
+      status?.stage === "connected" && !status.syncing ? 30000 : 2000,
+    );
     return () => {
       mounted = false;
       clearInterval(timer);
     };
-  }, [accountId, active]);
+  }, [accountId, active, status?.stage, status?.syncing]);
   async function submit() {
     if (busy || !status) return;
     setBusy(true);

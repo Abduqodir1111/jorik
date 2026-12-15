@@ -1,3 +1,5 @@
+import { api } from "./api";
+import type { InboxSync } from "../shared/inbox-sync";
 import { compatibleImage } from "./image-upload";
 import { replyPreview } from "./message-content";
 import { InboxSyncClient } from "./inbox-sync";
@@ -67,22 +69,6 @@ import {
   EyeOff,
 } from "lucide-react";
 import type { Account, Conversation, Message, Mode } from "../shared/types";
-async function api<T = any>(
-  url: string,
-  method = "GET",
-  body?: unknown,
-  signal?: AbortSignal,
-): Promise<T> {
-  const r = await fetch("/api" + url, {
-    method,
-    signal,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error ?? "Ошибка сервера");
-  return data;
-}
 export default function App() {
   const { slots, hydrate, dark, toggleTheme } = useOperator();
   const [orderContext, setOrderContext] = useState<OrderContext | undefined>();
@@ -371,7 +357,9 @@ export default function App() {
   }, []);
   const [localAccess, setLocalAccess] = useState(false);
   const notificationSound = useNotificationSound(auth);
-  const [inboxSync] = useState(() => new InboxSyncClient((url) => api(url)));
+  const [inboxSync] = useState(
+    () => new InboxSyncClient((url) => api<InboxSync>(url)),
+  );
   const refreshOnceRef = useRef<() => Promise<void>>(async () => {});
   const refreshQueue = useRef<(() => Promise<void>) | null>(null);
   refreshOnceRef.current = refreshOnce;
@@ -484,7 +472,9 @@ export default function App() {
     return () => navigator.serviceWorker.removeEventListener("message", open);
   }, [auth]);
   useEffect(() => {
-    api("/auth-status")
+    api<{ configured: boolean; mode: Mode; authenticated: boolean }>(
+      "/auth-status",
+    )
       .then(async (status) => {
         setConfigured(status.configured);
         setMode(status.mode);
@@ -659,7 +649,7 @@ export default function App() {
     const controller = new AbortController();
     const t = setTimeout(
       () =>
-        api(
+        api<{ ids: string[] }>(
           "/search?q=" + encodeURIComponent(q),
           "GET",
           undefined,
@@ -900,10 +890,14 @@ export default function App() {
         reader.onerror = reject;
         reader.readAsDataURL(prepared);
       });
-      const saved = await api(`/conversations/${id}/uploads`, "POST", {
-        name: prepared.name,
-        data,
-      });
+      const saved = await api<{ id: string; name: string }>(
+        `/conversations/${id}/uploads`,
+        "POST",
+        {
+          name: prepared.name,
+          data,
+        },
+      );
       setUploads((old) => ({ ...old, [id]: saved }));
     } catch (e) {
       report(e);

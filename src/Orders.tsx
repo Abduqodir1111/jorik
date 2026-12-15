@@ -1,3 +1,4 @@
+import { api } from "./api";
 import { generateOrderReport } from "../shared/order-report";
 import DayAccordion from "./DayAccordion";
 import PreviewModal from "./PreviewModal";
@@ -30,18 +31,10 @@ async function request<T>(
   version?: string,
   idempotencyKey?: string,
 ): Promise<T> {
-  const r = await fetch("/api/orders" + route, {
-    method,
-    headers: {
-      ...(body ? { "Content-Type": "application/json" } : {}),
-      ...(version ? { "If-Match": JSON.stringify(version) } : {}),
-      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
+  return api<T>("/orders" + route, method, body, undefined, {
+    ...(version ? { "If-Match": JSON.stringify(version) } : {}),
+    ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
   });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || "Не удалось сохранить заказ");
-  return data;
 }
 export type OrderContext = { conversation: Conversation; account: Account };
 function blank(context?: OrderContext): OrderInput {

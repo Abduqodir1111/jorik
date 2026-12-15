@@ -64,7 +64,13 @@ export function registerArchive(
     timer: ReturnType<typeof setTimeout> | undefined,
     scan: Promise<unknown> | undefined,
     activeJob: Promise<void> | undefined;
-  const query = z.object({ q: z.string().trim().min(2).max(200) });
+  const query = z.object({
+    q: z.string().trim().min(2).max(200),
+    type: z.enum(["all", "folder", "video"]).default("all"),
+    source: z.enum(["ALL", "Storebooks", "Mangastore"]).default("ALL"),
+    limit: z.coerce.number().int().min(1).max(1000).default(15),
+    offset: z.coerce.number().int().min(0).max(100000).default(0),
+  });
   const getJob = progress.get;
   const tick = async () => {
     if (stopped || activeJob || !index.updatedAt) return;
@@ -200,7 +206,7 @@ export function registerArchive(
     sharingConfigured: !!opts?.synology?.password,
   }));
   app.get("/api/archive/search", async (req) =>
-    index.search(query.parse(req.query).q),
+    index.search(query.parse(req.query).q, query.parse(req.query)),
   );
   app.post("/api/archive/reindex", async (_req, reply) => {
     if (!opts?.roots.length) throw new Error("Папки архива не настроены");

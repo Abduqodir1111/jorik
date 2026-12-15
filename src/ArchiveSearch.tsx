@@ -1,3 +1,4 @@
+import { api, readJson } from "./api";
 import { videoIntent, confirmVideoIntent } from "./video-intents";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -18,23 +19,13 @@ import {
   archiveContainsTitle,
   normalizeArchiveQuery,
 } from "../shared/archive-query";
-async function request<T>(
-  url: string,
-  body?: unknown,
-  signal?: AbortSignal,
-): Promise<T> {
-  const r = await fetch("/api/archive" + url, {
-    method: body ? "POST" : "GET",
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+function request<T>(url: string, body?: unknown, signal?: AbortSignal) {
+  return api<T>(
+    "/archive" + url,
+    body === undefined ? "GET" : "POST",
+    body,
     signal,
-  });
-  const d = await r.json();
-  if (!r.ok)
-    throw Object.assign(new Error(d.error || "Не удалось выполнить запрос"), {
-      status: r.status,
-    });
-  return d;
+  );
 }
 export default function ArchiveSearch({
   open,
@@ -62,7 +53,11 @@ export default function ArchiveSearch({
     error: string | null;
     count: number;
     enabled: boolean;
+    sharingConfigured: boolean;
   } | null>(null);
+  const [entryType, setEntryType] = useState("all");
+  const [entrySource, setEntrySource] = useState("ALL");
+  const [limit, setLimit] = useState(15);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState("");
   const catalogRequest = useRef<AbortController | null>(null);
@@ -133,14 +128,25 @@ export default function ArchiveSearch({
     setLoading(true);
     const timer = setTimeout(() => {
       void request<ArchiveEntry[]>(
-        "/search?q=" + encodeURIComponent(q.trim()),
+        "/search?" +
+          new URLSearchParams({
+            q: q.trim(),
+            type: entryType,
+            source: entrySource,
+            limit: String(limit),
+          }),
         undefined,
         controller.signal,
       )
         .then(async (matches) => {
           if (controller.signal.aborted) return;
           setEntries(matches);
-          if (status?.updatedAt && !archiveContainsTitle(matches, q)) {
+          if (
+            entryType !== "video" &&
+            entrySource === "ALL" &&
+            status?.updatedAt &&
+            !archiveContainsTitle(matches, q)
+          ) {
             await new Promise((resolve) => setTimeout(resolve, 400));
             if (!controller.signal.aborted) void findBooks(q);
           }
@@ -156,7 +162,7 @@ export default function ArchiveSearch({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [q, active, status?.updatedAt]);
+  }, [q, active, status?.updatedAt, entryType, entrySource, limit]);
   async function send(entry: ArchiveEntry) {
     if (!conversationId || lock.current) return;
     lock.current = true;
@@ -179,7 +185,6 @@ export default function ArchiveSearch({
       local: true,
     };
     onVideoJob(optimistic);
-    onClose();
     try {
       const accepted = await request<ArchiveJob>(
         "/send-video",
@@ -192,8 +197,14 @@ export default function ArchiveSearch({
       );
       onVideoJob(accepted);
       confirmVideoIntent(intent.key);
+      onClose();
     } catch (e) {
-      const uncertain = !(e instanceof Error && "status" in e);
+      const uncertain = !(
+        e instanceof Error &&
+        "status" in e &&
+        e.status !== 0
+      );
+      setError(e instanceof Error ? e.message : "Не удалось отправить видео");
       onVideoJob({
         ...optimistic,
         state: uncertain ? "unknown" : "error",
@@ -302,10 +313,29 @@ export default function ArchiveSearch({
                 catalogRequest.current = null;
                 setCatalogLoading(false);
                 setCatalogError("");
+                setLimit(15);
                 setQ(e.target.value);
                 setBookQuery("");
               }}
             />
+            {q && (
+              <button
+                type="button"
+                aria-label="Очистить поиск"
+                onClick={() => {
+                  catalogRequest.current?.abort();
+                  catalogRequest.current = null;
+                  setCatalogLoading(false);
+                  setCatalogError("");
+                  setQ("");
+                  setBooks([]);
+                  setBookQuery("");
+                  input.current?.focus();
+                }}
+              >
+                <X size={16} />
+              </button>
+            )}
           </label>
           <div className="archive-status">
             {status?.indexing
@@ -330,6 +360,36 @@ export default function ArchiveSearch({
             >
               <RefreshCw size={14} />
             </button>
+          </div>
+          <div className="archive-filters">
+            <label>
+              Тип
+              <select
+                value={entryType}
+                onChange={(event) => {
+                  setEntryType(event.target.value);
+                  setLimit(15);
+                }}
+              >
+                <option value="all">Все</option>
+                <option value="folder">Папки</option>
+                <option value="video">Видео</option>
+              </select>
+            </label>
+            <label>
+              Магазин
+              <select
+                value={entrySource}
+                onChange={(event) => {
+                  setEntrySource(event.target.value);
+                  setLimit(15);
+                }}
+              >
+                <option value="ALL">Все</option>
+                <option value="Storebooks">STOREBOOKS</option>
+                <option value="Mangastore">MANGASTORE</option>
+              </select>
+            </label>
           </div>
           {conversationId && (
             <small className="archive-target">Отправка в: {chatName}</small>
@@ -380,6 +440,18 @@ export default function ArchiveSearch({
                     {e.type === "folder" ? "Открыть" : "Предпросмотр"}
                   </button>
                   <a
+                    aria-disabled={!status?.sharingConfigured}
+                    title={
+                      status?.sharingConfigured
+                        ? undefined
+                        : "Общий доступ не настроен"
+                    }
+                    onClick={(event) => {
+                      if (!status?.sharingConfigured) {
+                        event.preventDefault();
+                        setError("Общий доступ к архиву не настроен.");
+                      }
+                    }}
                     href={"/archive-open.html?id=" + encodeURIComponent(e.id)}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -405,6 +477,13 @@ export default function ArchiveSearch({
                 Показаны первые 15 результатов. Уточните название, чтобы найти
                 остальные.
               </p>
+            )}
+            {!loading && entries.length === limit && limit < 1000 && (
+              <button
+                onClick={() => setLimit((value) => Math.min(1000, value + 15))}
+              >
+                Показать ещё
+              </button>
             )}
             {!loading && q.trim().length >= 2 && !entries.length && (
               <p className="archive-hint">В локальном архиве совпадений нет.</p>
@@ -456,8 +535,40 @@ export default function ArchiveSearch({
                           "/api/archive/flibusta/download?path=" +
                           encodeURIComponent(format.downloadPath) +
                           "&title=" +
-                          encodeURIComponent(b.author + " - " + b.title)
+                          encodeURIComponent(
+                            [b.author, b.title].filter(Boolean).join(" - "),
+                          )
                         }
+                        download
+                        onClick={async (event) => {
+                          event.preventDefault();
+                          const link = event.currentTarget;
+                          try {
+                            const response = await fetch(link.href, {
+                              signal: AbortSignal.timeout(60000),
+                            });
+                            if (!response.ok) await readJson(response);
+                            const content = await response.blob();
+                            const objectUrl = URL.createObjectURL(content);
+                            const download = document.createElement("a");
+                            download.href = objectUrl;
+                            download.download =
+                              [b.author, b.title].filter(Boolean).join(" - ") +
+                              "." +
+                              format.ext.toLowerCase();
+                            download.click();
+                            setTimeout(
+                              () => URL.revokeObjectURL(objectUrl),
+                              1000,
+                            );
+                          } catch (error) {
+                            setCatalogError(
+                              error instanceof Error
+                                ? error.message
+                                : "Не удалось скачать книгу",
+                            );
+                          }
+                        }}
                       >
                         <Download size={14} /> Скачать
                       </a>
@@ -485,6 +596,7 @@ export default function ArchiveSearch({
           busy={busy || (!!preview && sendingEntries.includes(preview.id))}
           sendStatus=""
           onSend={() => void send(preview)}
+          sharingConfigured={!!status?.sharingConfigured}
           onClose={() => setPreview(null)}
         />
       )}

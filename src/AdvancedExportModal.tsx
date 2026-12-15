@@ -1,3 +1,4 @@
+import { api } from "./api";
 import { useModalFocus } from "./use-modal-focus";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -40,13 +41,12 @@ export default function AdvancedExportModal({
     const c = new AbortController();
     controller.current = c;
     try {
-      const r = await fetch(
-        "/api/orders/export?" +
-          new URLSearchParams({ ...filter, scope: "all" }),
-        { signal: c.signal },
+      const data = await api<Order[]>(
+        "/orders/export?" + new URLSearchParams({ ...filter, scope: "all" }),
+        "GET",
+        undefined,
+        c.signal,
       );
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || "Не удалось получить заказы");
       if (!c.signal.aborted) await onResult(data, filter);
     } catch (e) {
       if (!c.signal.aborted)

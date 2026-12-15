@@ -1,3 +1,4 @@
+import { api } from "./api";
 import { useEffect, useState } from "react";
 let registration: Promise<ServiceWorkerRegistration> | undefined;
 export function registerPushWorker() {
@@ -10,19 +11,16 @@ export function registerPushWorker() {
       throw e;
     }));
 }
-async function pushApi(url: string, method = "GET", body?: unknown) {
-  const r = await fetch("/api/push/" + url, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await r.json();
-  if (!r.ok) throw Error(data.error || "Не удалось сохранить подписку");
-  return data;
+function pushApi(url: string, method = "GET", body?: unknown) {
+  return api<{ publicKey: string }>("/push/" + url, method, body);
 }
 function serverKey(value: string) {
   return Uint8Array.from(
-    atob(value.replace(/-/g, "+").replace(/_/g, "/")),
+    atob(
+      (value + "=".repeat((4 - (value.length % 4)) % 4))
+        .replace(/-/g, "+")
+        .replace(/_/g, "/"),
+    ),
     (c) => c.charCodeAt(0),
   );
 }
@@ -39,6 +37,7 @@ export function useWebPush() {
     "Notification" in window &&
     "serviceWorker" in navigator &&
     "PushManager" in window;
+  const [retry, setRetry] = useState(0);
   const [ready, setReady] = useState(false),
     [enabled, setEnabled] = useState(false),
     [busy, setBusy] = useState(false),
@@ -65,7 +64,7 @@ export function useWebPush() {
     return () => {
       active = false;
     };
-  }, [supported, needsInstall]);
+  }, [supported, needsInstall, retry]);
   async function enable() {
     if (busy || !ready) return;
     // Must run synchronously inside the tap handler, before fetch/await (iOS).
@@ -131,6 +130,7 @@ export function useWebPush() {
     enabled,
     busy,
     ready,
+    retry: () => setRetry((value) => value + 1),
     status,
     enable,
     disable,

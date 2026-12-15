@@ -1,3 +1,4 @@
+import { createSemaphore } from "./semaphore.js";
 import type { FastifyInstance } from "fastify";
 import type { Store } from "./store.js";
 import { imageMime } from "./telegram-photos.js";
@@ -7,17 +8,13 @@ export function registerProfilePhotos(
   load: (id: string) => Promise<Buffer | null>,
 ) {
   const pending = new Map<string, Promise<Buffer | null>>();
-  let active = 0;
-  const waiting: (() => void)[] = [];
+  const acquire = createSemaphore(3);
   async function limited(id: string) {
-    if (active >= 3) await new Promise<void>((r) => waiting.push(r));
-    else active++;
+    const release = await acquire();
     try {
       return await load(id);
     } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else active--;
+      release();
     }
   }
   app.get<{ Params: { id: string } }>(

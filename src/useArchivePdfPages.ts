@@ -1,3 +1,4 @@
+import { readJson } from "./api";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ArchiveFolderContents } from "../shared/archive";
 export function pdfPagesLabel(pages: number) {
@@ -33,14 +34,13 @@ export function useArchivePdfPages(
             "/api/archive/pdf-info?" + new URLSearchParams({ id, file }),
             { signal: request.signal, cache: "no-store" },
           );
-          const data = await r.json();
           if (r.status === 503 && attempt === 0) {
+            await r.body?.cancel();
             await new Promise((resolve) => setTimeout(resolve, 1500));
             if (stopped) return null;
             continue;
           }
-          if (!r.ok)
-            throw Error(data.error || "Не удалось определить страницы");
+          const data = await readJson<Metadata>(r);
           if (
             data.pages !== null &&
             (!Number.isSafeInteger(data.pages) || data.pages <= 0)

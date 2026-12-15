@@ -1,3 +1,4 @@
+import { createSemaphore } from "./semaphore.js";
 import { createHash } from "node:crypto";
 import type { ArchivePdfMetadata } from "./archive-pdf.js";
 import fs from "node:fs/promises";
@@ -171,6 +172,7 @@ export function registerArchiveFiles(
   pdfMetadata: ArchivePdfMetadata,
 ) {
   const files = new ArchiveFiles(index);
+  const thumbnailSlot = createSemaphore(4);
   let listings = 0,
     streams = 0;
   function acquire(reply: FastifyReply) {
@@ -230,7 +232,13 @@ export function registerArchiveFiles(
   });
   app.get("/api/archive/thumb", { compress: false }, async (req, reply) => {
     const q = query.parse(req.query);
-    acquire(reply);
+    const release = await thumbnailSlot();
+    if (reply.raw.destroyed) {
+      release();
+      return reply;
+    }
+    reply.raw.once("finish", release);
+    reply.raw.once("close", release);
     const file = await files.thumbnail(q.id, q.file);
     reply.header("Cache-Control", "no-store");
     return reply.sendFile(path.basename(file), path.dirname(file), {

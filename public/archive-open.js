@@ -10,7 +10,7 @@ async function openArchive() {
   running = true;
   retry.hidden = true;
   ready.hidden = true;
-  heading.textContent = "Открываем папку…";
+  heading.textContent = "Открываем элемент архива…";
   status.textContent =
     "Создаём защищённую ссылку. Первое открытие может занять около минуты.";
   const controller = new AbortController();
@@ -24,18 +24,18 @@ async function openArchive() {
       cache: "no-store",
     });
     if (response.status === 401)
-      throw Error("Войдите в Jorik и повторите открытие папки.");
+      throw Error("Войдите в Jorik и повторите открытие архива.");
     if (
       !(response.headers.get("content-type") || "").includes("application/json")
     )
       throw Error("Сервер сейчас не отвечает. Попробуйте ещё раз позже.");
     const data = await response.json();
-    if (!response.ok) throw Error(data.error || "Не удалось открыть папку.");
+    if (!response.ok) throw Error(data.error || "Не удалось открыть элемент архива.");
     return data;
   }
   try {
     if (!/^[a-f0-9]{24}$/.test(id || ""))
-      throw Error("Неверная ссылка на архив. Откройте папку из поиска Jorik.");
+      throw Error("Неверная ссылка на архив. Откройте элемент архива из поиска Jorik.");
     let result = await request("/link", { id });
     const taskId = result.taskId;
     const deadline = Date.now() + 115000;
@@ -60,10 +60,10 @@ async function openArchive() {
     ready.hidden = false;
     heading.textContent = "Ссылка готова";
     status.textContent =
-      "Переходим в архив. Если переход не произошёл, нажмите «Открыть папку».";
+      "Переходим в архив. Если переход не произошёл, нажмите «Открыть элемент архива».";
     location.replace(url.href);
   } catch (error) {
-    heading.textContent = "Не удалось открыть папку";
+    heading.textContent = "Не удалось открыть элемент архива";
     status.textContent = controller.signal.aborted
       ? "Сервер не ответил за две минуты. Попробуйте ещё раз позже."
       : error instanceof Error

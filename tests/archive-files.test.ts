@@ -388,3 +388,11 @@ test("PDF preview is authenticated, same-origin and streamed with Range while do
     await secure.close();
   }
 });
+
+test("Thumbnail bursts wait for their own slots without competing with original downloads", async () => {
+  const f=await fixture();
+  try {
+    const replies=await Promise.all(Array.from({length:18},()=>f.app.inject(address("thumb",f.id,"photo.jpg"))));
+    assert.ok(replies.every((reply)=>reply.statusCode===200),replies.map((r)=>r.statusCode).join(","));
+  } finally {await f.close();}
+});

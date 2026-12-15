@@ -42,10 +42,28 @@ export class ArchiveIndex {
   get count() {
     return this.entries.size;
   }
-  search(q: string): ArchiveEntry[] {
+  search(
+    q: string,
+    options: {
+      type?: "all" | "folder" | "video";
+      source?: "ALL" | "Storebooks" | "Mangastore";
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): ArchiveEntry[] {
     if (q.trim().length < 2) return [];
     return this.fuse
-      .search(q.trim().slice(0, 200), { limit: 15 })
+      .search(q.trim().slice(0, 200))
+      .filter(
+        ({ item }) =>
+          (!options.type ||
+            options.type === "all" ||
+            item.type === options.type) &&
+          (!options.source ||
+            options.source === "ALL" ||
+            item.source === options.source),
+      )
+      .slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? 15))
       .map(({ item: { id, name, type, source } }) => ({
         id,
         name,
@@ -159,7 +177,9 @@ export class ArchiveIndex {
                 : null;
             if (type) {
               if (next.length >= this.maxEntries)
-                throw new Error(`Архив превышает лимит индекса (${this.maxEntries.toLocaleString("ru-RU")}).`);
+                throw new Error(
+                  `Архив превышает лимит индекса (${this.maxEntries.toLocaleString("ru-RU")}).`,
+                );
               next.push({
                 id: createHash("sha256")
                   .update(full)
@@ -188,9 +208,14 @@ export class ArchiveIndex {
       this.updatedAt = new Date().toISOString();
       return true;
     } catch (error) {
-      console.error("Archive index build failed", {code: (error as NodeJS.ErrnoException)?.code, message: error instanceof Error ? error.message : "UnknownError"});
-      this.error = error instanceof Error && error.message.startsWith("Архив превышает") ? error.message :
-        "Не удалось обновить архив. Проверьте доступ к папкам и размер индекса.";
+      console.error("Archive index build failed", {
+        code: (error as NodeJS.ErrnoException)?.code,
+        message: error instanceof Error ? error.message : "UnknownError",
+      });
+      this.error =
+        error instanceof Error && error.message.startsWith("Архив превышает")
+          ? error.message
+          : "Не удалось обновить архив. Проверьте доступ к папкам и размер индекса.";
       return false;
     } finally {
       this.indexing = false;

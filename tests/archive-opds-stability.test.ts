@@ -142,3 +142,7 @@ test("Archive index capacity can accommodate growth beyond thirty thousand recor
   try { assert.ok(index.maxEntries >= 100000); }
   finally { index.close(); }
 });
+
+test("A local video title suppresses redundant automatic external lookup", () => {
+  assert.equal(archiveContainsTitle([{id:"v",name:"Берсерк.mp4",source:"Mangastore",type:"video"}],"берсерк"),true);
+});

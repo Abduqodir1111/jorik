@@ -9,12 +9,8 @@ export function archiveContainsTitle(entries: ArchiveEntry[], query: string) {
   const title = normalizeArchiveQuery(query).toLocaleLowerCase("ru");
   return (
     !!title &&
-    entries.some(
-      (entry) =>
-        entry.type === "folder" &&
-        normalizeArchiveQuery(entry.name)
-          .toLocaleLowerCase("ru")
-          .includes(title),
+    entries.some((entry) =>
+      normalizeArchiveQuery(entry.name).toLocaleLowerCase("ru").includes(title),
     )
   );
 }

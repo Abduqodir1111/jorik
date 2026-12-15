@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { api } from "./api";
+import { useEffect, useRef, useState } from "react";
 import type { Account } from "../shared/types";
 
 export default function AccountName({
@@ -13,6 +14,16 @@ export default function AccountName({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const previous = useRef({ name: account.name, color: account.color });
+  useEffect(() => {
+    setName((current) =>
+      current === previous.current.name ? account.name : current,
+    );
+    setColor((current) =>
+      current === previous.current.color ? account.color : current,
+    );
+    previous.current = { name: account.name, color: account.color };
+  }, [account.name, account.color]);
   return (
     <form
       className="account-name-form"
@@ -23,16 +34,10 @@ export default function AccountName({
         setNotice("");
         setError("");
         try {
-          const response = await fetch(`/api/accounts/${account.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: name.trim(), color }),
+          await api(`/accounts/${account.id}`, "PATCH", {
+            name: name.trim(),
+            color,
           });
-          if (!response.ok)
-            throw new Error(
-              (await response.json()).error ?? "Не удалось сохранить название",
-            );
-          setName(name.trim());
           await onSaved();
           setNotice("Название и цвет сохранены");
         } catch (e) {

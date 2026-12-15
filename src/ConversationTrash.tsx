@@ -1,14 +1,12 @@
+import { apiRequest } from "./api";
 import { useModalFocus } from "./use-modal-focus";
 import { useEffect, useRef, useState } from "react";
 import { Trash2, X, RotateCcw } from "lucide-react";
 import type { Conversation } from "../shared/types";
 import "./conversation-trash.css";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch("/api/conversations" + path, init);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Не удалось изменить диалог");
-  return data;
+function request<T>(path: string, init?: RequestInit) {
+  return apiRequest<T>("/conversations" + path, init);
 }
 export function ConversationActions({
   conversation,
