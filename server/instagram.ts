@@ -169,6 +169,22 @@ export class InstagramIntegration {
     }
     if (!response.ok || data.error) {
       const code = data.error?.code;
+      const subcode = data.error?.error_subcode;
+      const graphMessage =
+        typeof data.error?.message === "string"
+          ? data.error.message.slice(0, 300)
+          : undefined;
+      console.warn(
+        "Instagram Graph API error",
+        JSON.stringify({
+          account: this.accountId,
+          route: route.split("?")[0],
+          status: response.status,
+          code,
+          error_subcode: subcode,
+          message: graphMessage,
+        }),
+      );
       if (code === 190) {
         this.authBlocked = true;
         this.state(
@@ -180,20 +196,24 @@ export class InstagramIntegration {
         this.cooldown = Date.now() + 60000;
       throw Object.assign(
         new SendFailure(
-          data.error?.error_subcode === 2534084
+          subcode === 2534084
             ? "Meta ограничила загрузку чатов: приложению нужен расширенный доступ instagram_manage_messages для переписок с пользователями без роли в приложении (2534084). Уже загруженные диалоги доступны."
-            : data.error?.error_subcode === 2534022
+            : subcode === 2534022
               ? "Meta не открыла окно ответа для этого диалога (2534022). Попросите собеседника отправить новое сообщение в Instagram; если оно уже есть, проверьте режим приложения и подключение к сообщениям."
-              : data.error?.error_subcode === 2534041
+              : subcode === 2534041
                 ? "В Instagram этого аккаунта выключен доступ к Direct. Включите «Разрешить доступ к сообщениям» в разделе «Связанные инструменты»."
                 : code === 190
                   ? "Токен Instagram недействителен."
                   : [10, 200].includes(code)
                     ? "Meta не разрешила запрос: проверьте доступ к сообщениям и срок ответа клиенту."
-                    : `Instagram отклонил запрос (код ${Number(code) || response.status}).`,
+                    : `Instagram отклонил запрос (код ${Number(code) || response.status}${subcode ? `, подкод ${subcode}` : ""}).`,
           !!body && response.status >= 500,
         ),
-        { graphCode: code, graphSubcode: data.error?.error_subcode },
+        {
+          graphCode: code,
+          graphSubcode: subcode,
+          graphMessage,
+        },
       );
     }
     return data;
@@ -1367,12 +1387,39 @@ export class InstagramIntegration {
           },
         };
       }
-      const result = await this.request(`${this.pageId}/messages`, {
+      const payload = {
         recipient: { id: this.recipient(m) },
         messaging_type: "RESPONSE",
         message,
-        ...(replyMid ? { reply_to: { mid: replyMid } } : {}),
-      });
+      };
+      let result: any;
+      if (replyMid) {
+        try {
+          result = await this.request(`${this.pageId}/messages`, {
+            ...payload,
+            reply_to: { mid: replyMid },
+          });
+        } catch (error) {
+          const graphErr = error as {
+            graphCode?: number;
+            graphSubcode?: number;
+            graphMessage?: string;
+          };
+          if (graphErr.graphCode !== 100) throw error;
+          console.warn(
+            "Instagram reply_to rejected with code 100; retrying without reply_to",
+            JSON.stringify({
+              account: this.accountId,
+              code: graphErr.graphCode,
+              error_subcode: graphErr.graphSubcode,
+              message: graphErr.graphMessage,
+            }),
+          );
+          result = await this.request(`${this.pageId}/messages`, payload);
+        }
+      } else {
+        result = await this.request(`${this.pageId}/messages`, payload);
+      }
       if (!result.message_id)
         throw new SendFailure(
           "Meta не подтвердила отправку. Проверьте сообщение в Instagram.",
