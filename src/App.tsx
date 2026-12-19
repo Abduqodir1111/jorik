@@ -65,6 +65,16 @@ import {
   Mail,
 } from "lucide-react";
 import type { Account, Conversation, Message, Mode } from "../shared/types";
+function syncAppBadge(count: number) {
+  const nav = navigator as Navigator & {
+    setAppBadge?: (contents?: number) => Promise<void>;
+    clearAppBadge?: () => Promise<void>;
+  };
+  const n = Math.max(0, Math.floor(count));
+  if (n > 0) void nav.setAppBadge?.(n).catch(() => {});
+  else if (nav.clearAppBadge) void nav.clearAppBadge().catch(() => {});
+  else void nav.setAppBadge?.(0).catch(() => {});
+}
 export default function App() {
   const { slots, hydrate, dark, toggleTheme } = useOperator();
   const [orderContext, setOrderContext] = useState<OrderContext | undefined>();
@@ -96,13 +106,19 @@ export default function App() {
     top: number;
   }>();
   useEffect(() => {
-    if (!composerFocused) return;
+    if (!composerFocused) {
+      setComposerViewport(undefined);
+      if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+      return;
+    }
     const viewport = window.visualViewport;
-    const update = () =>
+    const update = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
       setComposerViewport({
         height: viewport?.height ?? window.innerHeight,
         top: viewport?.offsetTop ?? 0,
       });
+    };
     update();
     viewport?.addEventListener("resize", update);
     viewport?.addEventListener("scroll", update);
@@ -123,6 +139,8 @@ export default function App() {
   const [rememberLogin, setRememberLogin] = useState(true);
   const [accountsExpanded, setAccountsExpanded] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [ordersMounted, setOrdersMounted] = useState(false);
+  const [archiveMounted, setArchiveMounted] = useState(false);
   const closeArchive = useCallback(() => setArchiveOpen(false), []);
   useEffect(() => {
     if (!auth) setArchiveOpen(false);
@@ -468,23 +486,57 @@ export default function App() {
     return () => navigator.serviceWorker.removeEventListener("message", open);
   }, [auth]);
   useEffect(() => {
-    api<{ configured: boolean; mode: Mode; authenticated: boolean }>(
-      "/auth-status",
-    )
-      .then(async (status) => {
-        setConfigured(status.configured);
-        setMode(status.mode);
-        if (status.authenticated) await refresh();
-        else {
+    if (page === "orders" || orderRequest > 0 || orderPanelOpen)
+      setOrdersMounted(true);
+  }, [page, orderRequest, orderPanelOpen]);
+  useEffect(() => {
+    if (archiveOpen) setArchiveMounted(true);
+  }, [archiveOpen]);
+  useEffect(() => {
+    // Try syncing directly first to save a round-trip for authenticated users.
+    refresh()
+      .catch(async () => {
+        try {
+          const status = await api<{
+            configured: boolean;
+            mode: Mode;
+            authenticated: boolean;
+          }>("/auth-status");
+          setConfigured(status.configured);
+          setMode(status.mode);
+          if (status.authenticated) await refresh();
+          else {
+            setAuth(false);
+            setLoading(false);
+          }
+        } catch {
           setAuth(false);
           setLoading(false);
         }
-      })
-      .catch(() => {
-        setAuth(false);
-        setLoading(false);
       });
   }, []);
+  const unreadChats = useMemo(
+    () => conversations.filter((item) => item.unread > 0).length,
+    [conversations],
+  );
+  useEffect(() => {
+    if (loading) return;
+    syncAppBadge(auth ? unreadChats : 0);
+  }, [loading, auth, unreadChats]);
+  useEffect(() => {
+    if (!auth) return;
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      syncAppBadge(unreadChats);
+      void refresh()
+        .then(() =>
+          selectedRef.current ? history(selectedRef.current) : undefined,
+        )
+        .catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [auth, unreadChats]);
   useEffect(() => {
     if (!auth) return;
     const events = new EventSource("/api/events");
@@ -698,6 +750,7 @@ export default function App() {
   async function logout() {
     await flushDrafts();
     await api("/logout", "POST");
+    syncAppBadge(0);
     inboxSync.reset();
     chatCache.current?.clear();
     chatCache.current = null;
@@ -1713,43 +1766,47 @@ export default function App() {
             }}
           />
         )}
-        <Suspense fallback={null}>
-          <Orders
-            onOpenChat={(id) => {
-              setPage("inbox");
-              setSelected(id);
-            }}
-            accounts={accounts}
-            conversations={conversations}
-            visible={page === "orders"}
-            context={orderContext}
-            openRequest={orderRequest}
-            closeRequest={orderCloseRequest}
-            onCloseRequest={() => setOrderContext(undefined)}
-            onPanelChange={setOrderPanelOpen}
-          />
-        </Suspense>
-        <Suspense fallback={null}>
-          <ArchiveSearch
-            open={archiveOpen}
-            onClose={closeArchive}
-            onVideoJob={onVideoJob}
-            sendingEntries={archiveJobs
-              .filter(
-                (j) =>
-                  !j.deleted &&
-                  j.conversationId === c?.id &&
-                  ["preparing", "queued", "sending"].includes(j.state),
-              )
-              .flatMap((j) => (j.entryId ? [j.entryId] : []))}
-            conversationId={c?.id}
-            chatName={
-              c
-                ? `${c.username ? "@" + c.username.replace(/^@/, "") : c.name} (${a?.name || ""})`
-                : undefined
-            }
-          />
-        </Suspense>
+        {ordersMounted && (
+          <Suspense fallback={null}>
+            <Orders
+              onOpenChat={(id) => {
+                setPage("inbox");
+                setSelected(id);
+              }}
+              accounts={accounts}
+              conversations={conversations}
+              visible={page === "orders"}
+              context={orderContext}
+              openRequest={orderRequest}
+              closeRequest={orderCloseRequest}
+              onCloseRequest={() => setOrderContext(undefined)}
+              onPanelChange={setOrderPanelOpen}
+            />
+          </Suspense>
+        )}
+        {archiveMounted && (
+          <Suspense fallback={null}>
+            <ArchiveSearch
+              open={archiveOpen}
+              onClose={closeArchive}
+              onVideoJob={onVideoJob}
+              sendingEntries={archiveJobs
+                .filter(
+                  (j) =>
+                    !j.deleted &&
+                    j.conversationId === c?.id &&
+                    ["preparing", "queued", "sending"].includes(j.state),
+                )
+                .flatMap((j) => (j.entryId ? [j.entryId] : []))}
+              conversationId={c?.id}
+              chatName={
+                c
+                  ? `${c.username ? "@" + c.username.replace(/^@/, "") : c.name} (${a?.name || ""})`
+                  : undefined
+              }
+            />
+          </Suspense>
+        )}
         {page === "settings" && (
           <Suspense
             fallback={<p className="page-content">Загружаем настройки…</p>}

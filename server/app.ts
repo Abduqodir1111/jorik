@@ -1042,9 +1042,13 @@ export async function createApp(opts: {
         }
         res.header(
           "Cache-Control",
-          /[/\\]assets[/\\].+-[a-zA-Z0-9_-]+\.(js|css)$/.test(file)
+          /[/\\]assets[/\\].+-[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png|webp)$/.test(
+            file,
+          )
             ? "public, max-age=604800, immutable"
-            : "no-cache",
+            : /\.(png|ico|svg|wav)$/.test(file)
+              ? "public, max-age=86400"
+              : "no-cache",
         );
       },
     });

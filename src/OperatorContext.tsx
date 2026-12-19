@@ -68,6 +68,10 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
     serverVersion = useRef<string | undefined>(undefined);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
+    const meta = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    if (meta) meta.content = dark ? "#131923" : "#ffffff";
     try {
       localStorage.setItem("jorik-theme", dark ? "dark" : "light");
     } catch {}

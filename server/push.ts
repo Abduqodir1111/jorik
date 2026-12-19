@@ -118,6 +118,15 @@ export class PushService {
       accountName: string;
       text: string;
     }>;
+    const unreadChats = Number(
+      (
+        this.db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM conversations WHERE deleted_at IS NULL AND unread > 0",
+          )
+          .get() as { n: number } | undefined
+      )?.n ?? 0,
+    );
     // Two requests at a time keeps memory bounded on the NAS.
     for (let i = 0; i < jobs.length && !this.closed; i += 2)
       await Promise.all(
@@ -133,6 +142,7 @@ export class PushService {
                 body: job.text.slice(0, 180) || "Новое вложение",
                 tag: `message-${job.message_id}`,
                 url: `/?conversation=${encodeURIComponent(job.conversationId)}`,
+                badge: unreadChats,
               }),
               {
                 vapidDetails: { subject: this.subject, ...this.keys },
