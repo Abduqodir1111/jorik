@@ -75,17 +75,53 @@ function syncAppBadge(count: number) {
   else if (nav.clearAppBadge) void nav.clearAppBadge().catch(() => {});
   else void nav.setAppBadge?.(0).catch(() => {});
 }
+function InstagramReplyWindowBadge({
+  conversation,
+  messages,
+  onExpired,
+}: {
+  conversation: Conversation;
+  messages: Message[];
+  onExpired: () => void;
+}) {
+  const [now, setNow] = useState(Date.now);
+  const windowState = instagramReplyWindow(conversation, messages, now);
+  const onExpiredRef = useRef(onExpired);
+  onExpiredRef.current = onExpired;
+
+  useEffect(() => {
+    setNow(Date.now());
+  }, [conversation.id, messages]);
+
+  useEffect(() => {
+    if (windowState.closed) {
+      onExpiredRef.current();
+      return;
+    }
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [windowState.closed]);
+
+  return (
+    <span
+      className={"meta-reply-window " + (windowState.closed ? "closed" : "")}
+      title="Расчёт от последнего входящего сообщения; возможность ответа также зависит от разрешений Meta"
+    >
+      {windowState.closed
+        ? "Окно ответа Meta закрыто"
+        : `Окно Meta: ещё ${windowState.remainingMinutes} мин`}
+    </span>
+  );
+}
 export default function App() {
   const { slots, hydrate, dark, toggleTheme } = useOperator();
   const [orderContext, setOrderContext] = useState<OrderContext | undefined>();
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [orderRequest, setOrderRequest] = useState(0);
   const [orderCloseRequest, setOrderCloseRequest] = useState(0);
-  const [clockNow, setClockNow] = useState(Date.now);
-  useEffect(() => {
-    const t = setInterval(() => setClockNow(Date.now()), 30000);
-    return () => clearInterval(t);
-  }, []);
+  const [instagramWindowExpiredId, setInstagramWindowExpiredId] = useState<
+    string | null
+  >(null);
   const [orderPanelOpen, setOrderPanelOpen] = useState(false);
   const [replyTargets, setReplyTargets] = useState<
     Record<string, Message | undefined>
@@ -240,6 +276,12 @@ export default function App() {
       return data;
     });
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (draftTimer.current) clearTimeout(draftTimer.current);
+    },
+    [],
+  );
   const report = useCallback(
     (e: unknown) =>
       setError(
@@ -519,6 +561,8 @@ export default function App() {
     () => conversations.filter((item) => item.unread > 0).length,
     [conversations],
   );
+  const unreadChatsRef = useRef(unreadChats);
+  unreadChatsRef.current = unreadChats;
   useEffect(() => {
     if (loading) return;
     syncAppBadge(auth ? unreadChats : 0);
@@ -527,7 +571,7 @@ export default function App() {
     if (!auth) return;
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
-      syncAppBadge(unreadChats);
+      syncAppBadge(unreadChatsRef.current);
       void refresh()
         .then(() =>
           selectedRef.current ? history(selectedRef.current) : undefined,
@@ -536,7 +580,7 @@ export default function App() {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [auth, unreadChats]);
+  }, [auth]);
   useEffect(() => {
     if (!auth) return;
     const events = new EventSource("/api/events");
@@ -726,9 +770,13 @@ export default function App() {
   );
   const c = conversations.find((c) => c.id === selected),
     a = c ? accountsById.get(c.accountId) : undefined;
-  const replyWindow = instagramReplyWindow(c, messages, clockNow);
+  useEffect(() => {
+    setInstagramWindowExpiredId(null);
+  }, [selected, messages]);
   const instagramWindowClosed =
-    a?.adapter === "instagram-graph" && replyWindow.closed;
+    a?.adapter === "instagram-graph" &&
+    (instagramReplyWindow(c, messages, Date.now()).closed ||
+      instagramWindowExpiredId === c?.id);
   const filtered = useMemo(() => {
     const query = q.toLocaleLowerCase();
     const matches = new Set(searchIds);
@@ -1266,17 +1314,11 @@ export default function App() {
                       <StoreBadge name={a.name} color={a.color} />
                     </div>
                     {a.adapter === "instagram-graph" && (
-                      <span
-                        className={
-                          "meta-reply-window " +
-                          (instagramWindowClosed ? "closed" : "")
-                        }
-                        title="Расчёт от последнего входящего сообщения; возможность ответа также зависит от разрешений Meta"
-                      >
-                        {instagramWindowClosed
-                          ? "Окно ответа Meta закрыто"
-                          : `Окно Meta: ещё ${replyWindow.remainingMinutes} мин`}
-                      </span>
+                      <InstagramReplyWindowBadge
+                        conversation={c}
+                        messages={messages}
+                        onExpired={() => setInstagramWindowExpiredId(c.id)}
+                      />
                     )}
                   </div>
                   <button

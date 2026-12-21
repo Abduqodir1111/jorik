@@ -13,13 +13,43 @@ export function useNotificationSound(authenticated = true) {
   enabledRef.current = enabled;
   const context = useRef<AudioContext | null>(null);
   const buffer = useRef<AudioBuffer | null>(null);
+  const loading = useRef<Promise<AudioBuffer | null> | null>(null);
   const last = useRef(0);
+
+  async function ensureReady() {
+    let ctx = context.current;
+    if (!ctx) {
+      ctx = new AudioContext();
+      context.current = ctx;
+    }
+    if (buffer.current) return { ctx, audio: buffer.current };
+    loading.current ??= fetch("/audio/incoming.wav")
+      .then((r) => {
+        if (!r.ok) throw new Error("audio");
+        return r.arrayBuffer();
+      })
+      .then((b) => ctx!.decodeAudioData(b))
+      .then((decoded) => {
+        if (context.current === ctx) buffer.current = decoded;
+        return decoded;
+      })
+      .catch(() => {
+        setStatus("Не удалось загрузить звук. Обновите страницу.");
+        return null;
+      })
+      .finally(() => {
+        loading.current = null;
+      });
+    const audio = await loading.current;
+    return { ctx, audio };
+  }
+
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || !enabled) return;
     const ctx = new AudioContext();
     context.current = ctx;
     let active = true;
-    fetch("/audio/incoming.wav")
+    loading.current = fetch("/audio/incoming.wav")
       .then((r) => {
         if (!r.ok) throw new Error("audio");
         return r.arrayBuffer();
@@ -27,88 +57,101 @@ export function useNotificationSound(authenticated = true) {
       .then((b) => ctx.decodeAudioData(b))
       .then((b) => {
         if (active) buffer.current = b;
+        return b;
       })
       .catch(() => {
         if (active) setStatus("Не удалось загрузить звук. Обновите страницу.");
+        return null;
+      })
+      .finally(() => {
+        loading.current = null;
       });
-    const unlock = () => {
-      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-    };
-    window.addEventListener("pointerdown", unlock);
-    window.addEventListener("keydown", unlock);
-    return () => {
-      active = false;
+
+    const removeUnlock = () => {
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
-      void ctx.close();
-      context.current = null;
     };
-  }, [authenticated]);
+    const unlock = () => {
+      if (ctx.state === "running") {
+        removeUnlock();
+        return;
+      }
+      if (ctx.state === "suspended") {
+        void ctx
+          .resume()
+          .then(() => {
+            if (ctx.state === "running") removeUnlock();
+          })
+          .catch(() => {});
+      }
+    };
+    if (ctx.state !== "running") {
+      window.addEventListener("pointerdown", unlock, { passive: true });
+      window.addEventListener("keydown", unlock, { passive: true });
+    }
+    return () => {
+      active = false;
+      removeUnlock();
+      loading.current = null;
+      buffer.current = null;
+      if (context.current === ctx) context.current = null;
+      void ctx.close().catch(() => {});
+    };
+  }, [authenticated, enabled]);
+
+  useEffect(
+    () => () => {
+      const ctx = context.current;
+      context.current = null;
+      buffer.current = null;
+      loading.current = null;
+      if (ctx) void ctx.close().catch(() => {});
+    },
+    [],
+  );
+
   const play = (preview = false) => {
-    const ctx = context.current;
-    if (!ctx || !buffer.current || (!preview && !enabledRef.current)) return;
-    if (
-      !preview &&
-      (ctx.state !== "running" || Date.now() - last.current < 1500)
-    )
-      return;
-    const start = () => {
-      if (ctx.state !== "running" || !buffer.current) return;
+    const trigger = (ctx: AudioContext, audio: AudioBuffer) => {
+      if (ctx.state !== "running") return;
       const source = ctx.createBufferSource();
-      source.buffer = buffer.current;
+      source.buffer = audio;
       source.connect(ctx.destination);
       source.start();
       last.current = Date.now();
       if (preview) setStatus("Пример: мягкий двойной сигнал.");
     };
-    if (preview)
-      void ctx
-        .resume()
-        .then(start)
+    if (preview) {
+      void ensureReady()
+        .then(async ({ ctx, audio }) => {
+          if (!audio) return;
+          await ctx.resume();
+          trigger(ctx, audio);
+        })
         .catch(() =>
           setStatus(
             "Браузер заблокировал звук. Разрешите воспроизведение для сайта.",
           ),
         );
-    else start();
+      return;
+    }
+    const ctx = context.current;
+    const audio = buffer.current;
+    if (!ctx || !audio || !enabledRef.current) return;
+    if (ctx.state !== "running" || Date.now() - last.current < 1500) return;
+    trigger(ctx, audio);
   };
+
   const setSoundEnabled = (value: boolean) => {
     setEnabled(value);
     try {
       localStorage.setItem("jorik-sound", value ? "on" : "off");
     } catch {}
   };
+
   return {
     play,
     enabled,
     setEnabled: setSoundEnabled,
     status,
-    settings: (
-      <section className="settings-card">
-        <h2>Звук новых сообщений</h2>
-        <label>
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => {
-              const value = e.target.checked;
-              setEnabled(value);
-              try {
-                localStorage.setItem("jorik-sound", value ? "on" : "off");
-              } catch {}
-            }}
-          />{" "}
-          Звуковое уведомление для Telegram и Instagram
-        </label>
-        <p>
-          После открытия страницы нажмите любую кнопку, чтобы браузер разрешил
-          звук.
-        </p>
-        <button type="button" className="secondary" onClick={() => play(true)}>
-          Послушать пример
-        </button>
-        <p role="status">{status}</p>
-      </section>
-    ),
   };
 }
