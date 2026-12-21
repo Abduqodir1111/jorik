@@ -20,6 +20,13 @@ function orderSourceClass(source: string) {
   return "order-source-other";
 }
 
+function orderSourceLabel(source: string) {
+  const s = source.trim().toLowerCase();
+  if (s.includes("storebooks")) return "Storebooks";
+  if (s.includes("mangastore")) return "Mangastore";
+  return source.trim();
+}
+
 function coordinatesMapUrl(value: string) {
   const trimmed = value.trim();
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
@@ -58,16 +65,27 @@ export default memo(function OrderCard({
   const addressText =
     [order.district, order.address].filter(Boolean).join(", ") ||
     "Адрес не указан";
+  const sourceClass = orderSourceClass(order.source);
+  const storeLabel = orderSourceLabel(order.source);
   return (
     <article
       role="listitem"
-      className={`order-card ${orderSourceClass(order.source)} ${order.refused ? "order-refused" : order.isPaid ? "order-paid" : ""}`}
+      className={`order-card ${sourceClass} ${order.refused ? "order-refused" : order.isPaid ? "order-paid" : ""}`}
       aria-labelledby={`order-client-${order.id}`}
       title={order.source}
     >
       <header className="order-card-header">
         <div className="order-card-client">
-          <h3 id={`order-client-${order.id}`}>{order.client}</h3>
+          <div className="order-client-line">
+            <h3 id={`order-client-${order.id}`} title={order.client}>
+              {order.client}
+            </h3>
+            {storeLabel && (
+              <span className={"order-store-label " + sourceClass}>
+                {storeLabel}
+              </span>
+            )}
+          </div>
           {order.refused && <span className="order-tag refused">Отказ</span>}
         </div>
         <div

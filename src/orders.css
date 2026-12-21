@@ -479,6 +479,206 @@
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+.orders-top-bar {
+  display: contents;
+}
+.order-client-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 100%;
+}
+.order-client-line h3 {
+  flex: 0 1 auto;
+  flex-basis: auto !important;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.order-store-label {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.order-store-label.order-source-storebooks {
+  color: #dc2626;
+}
+.dark .order-store-label.order-source-storebooks {
+  color: #fb7185;
+}
+.order-store-label.order-source-mangastore {
+  color: #0f172a;
+}
+.dark .order-store-label.order-source-mangastore {
+  color: #f8fafc;
+}
+.order-store-label.order-source-other {
+  color: var(--muted);
+}
+
+@media (min-width: 1024px) {
+  .orders-page {
+    padding: 18px 22px 28px !important;
+  }
+  .orders-top-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    margin-bottom: 16px;
+  }
+  .orders-top-bar .orders-heading {
+    display: contents;
+  }
+  .orders-top-bar .orders-heading > h1 {
+    order: 1;
+    margin: 0 4px 0 0;
+    font-size: 20px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .orders-top-bar .order-filters {
+    order: 2;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .orders-top-bar .orders-heading-actions {
+    order: 3;
+    margin-left: auto;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .orders-top-bar .orders-heading-actions button {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .orders-top-bar .orders-export-btn {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .orders-top-bar .order-filter-search {
+    flex: 0 1 240px;
+    width: 240px;
+    min-width: 180px;
+  }
+  .orders-top-bar .order-filters-extra {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .orders-top-bar .order-filters-extra label {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+  }
+  .orders-top-bar .order-filters-extra label > span {
+    display: none;
+  }
+  .orders-top-bar .order-filters input,
+  .orders-top-bar .order-filters select {
+    height: 36px;
+    margin-top: 0;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .orders-top-bar .order-filters select {
+    padding-right: 24px;
+  }
+  .orders-top-bar .order-filter-source select {
+    width: 150px;
+  }
+  .orders-top-bar .order-filter-type select {
+    width: 134px;
+  }
+  .orders-top-bar .order-filter-date {
+    position: relative;
+  }
+  .orders-top-bar .order-filter-date::before {
+    content: attr(data-prefix);
+    position: absolute;
+    left: 9px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .orders-top-bar .order-filter-date input {
+    width: 142px;
+    padding-left: 28px;
+  }
+  .orders-grid {
+    grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+    gap: 12px;
+  }
+  .order-group {
+    margin-bottom: 18px;
+  }
+  .order-card {
+    padding: 12px 13px;
+    gap: 8px;
+    border-radius: 12px;
+  }
+  .order-card-header {
+    gap: 6px;
+  }
+  .order-card-client h3 {
+    font-size: 14px;
+    line-height: 1.3;
+  }
+  .order-card .order-actions button {
+    min-width: 26px;
+    min-height: 26px;
+    padding: 4px;
+  }
+  .order-card-contact {
+    gap: 5px;
+    font-size: 13px;
+  }
+  .order-card-logistics p {
+    margin-top: 2px;
+    line-height: 1.35;
+  }
+  .order-geo-link {
+    width: 26px;
+    height: 26px;
+  }
+  .order-card-items {
+    padding: 7px 9px;
+    border-radius: 8px;
+  }
+  .order-card-items > span {
+    display: none;
+  }
+  .order-card-items .order-items {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .order-card-footer {
+    margin-top: auto;
+    padding-top: 8px;
+    gap: 6px;
+  }
+  .order-card-footer .order-money {
+    font-size: 15px;
+  }
+}
 
 @media (max-width: 768px) {
   .orders-page {

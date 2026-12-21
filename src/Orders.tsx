@@ -488,114 +488,124 @@ export default function Orders({
     <>
       {visible && (
         <section className="orders-page page-content">
-          <header className="orders-heading">
-            <h1>
-              Заказы <small>{total}</small>
-            </h1>
-            <div className="orders-heading-actions">
-              <button
-                type="button"
-                className="orders-export-btn"
-                title="Расширенный экспорт"
-                aria-label="Расширенный экспорт"
-                onClick={() => setAdvanced(true)}
-              >
-                <SlidersHorizontal size={16} />
-                <span>Расширенный экспорт</span>
-              </button>
-              <button
-                type="button"
-                className={
-                  "orders-filter-toggle" +
-                  (filtersOpen ? " is-open" : "") +
-                  (hasActiveFilters ? " has-active" : "")
-                }
-                aria-expanded={filtersOpen}
-                aria-label="Фильтры заказов"
-                title="Фильтры"
-                onClick={() => setFiltersOpen((v) => !v)}
-              >
-                <Filter size={16} />
-                <span>Фильтры</span>
-              </button>
-              <button type="button" className="primary" onClick={() => open()}>
-                <Plus size={18} />
-                <span>Заказ</span>
-              </button>
-            </div>
-          </header>
-          <form
-            className={"order-filters" + (filtersOpen ? " is-open" : "")}
-            onSubmit={(e) => e.preventDefault()}
-            aria-label="Фильтры заказов"
-          >
-            <div className="order-filter-search">
-              <input
-                type="search"
-                aria-label="Поиск заказов"
-                value={filters.q}
-                placeholder="Поиск: клиент, телефон или книга"
-                onChange={(e) => {
-                  setOffset(0);
-                  setFilters({ ...filters, q: e.target.value });
-                }}
-              />
-            </div>
-            <div className="order-filters-extra">
-              <label>
-                <span>Магазин</span>
-                <select
-                  value={filters.source}
-                  onChange={(e) => {
-                    setOffset(0);
-                    setFilters({ ...filters, source: e.target.value });
-                  }}
+          <div className="orders-top-bar">
+            <header className="orders-heading">
+              <h1>
+                Заказы <small>{total}</small>
+              </h1>
+              <div className="orders-heading-actions">
+                <button
+                  type="button"
+                  className="orders-export-btn"
+                  title="Расширенный экспорт"
+                  aria-label="Расширенный экспорт"
+                  onClick={() => setAdvanced(true)}
                 >
-                  <option value="ALL">Все магазины</option>
-                  <option>STOREBOOKS</option>
-                  <option>MANGASTORE</option>
-                </select>
-              </label>
-              <label>
-                <span>Получение</span>
-                <select
-                  value={filters.type}
-                  onChange={(e) => {
-                    setOffset(0);
-                    setFilters({ ...filters, type: e.target.value });
-                  }}
+                  <SlidersHorizontal size={16} />
+                  <span>Расширенный экспорт</span>
+                </button>
+                <button
+                  type="button"
+                  className={
+                    "orders-filter-toggle" +
+                    (filtersOpen ? " is-open" : "") +
+                    (hasActiveFilters ? " has-active" : "")
+                  }
+                  aria-expanded={filtersOpen}
+                  aria-label="Фильтры заказов"
+                  title="Фильтры"
+                  onClick={() => setFiltersOpen((v) => !v)}
                 >
-                  <option value="all">Все</option>
-                  <option value="delivery">Доставка</option>
-                  <option value="pickup">Самовывоз</option>
-                  <option value="mail">Почта</option>
-                </select>
-              </label>
-              <label>
-                <span>С</span>
+                  <Filter size={16} />
+                  <span>Фильтры</span>
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => open()}
+                >
+                  <Plus size={18} />
+                  <span>Заказ</span>
+                </button>
+              </div>
+            </header>
+            <form
+              className={"order-filters" + (filtersOpen ? " is-open" : "")}
+              onSubmit={(e) => e.preventDefault()}
+              aria-label="Фильтры заказов"
+            >
+              <div className="order-filter-search">
                 <input
-                  type="date"
-                  value={filters.from}
+                  type="search"
+                  aria-label="Поиск заказов"
+                  value={filters.q}
+                  placeholder="Поиск: клиент, телефон или книга"
                   onChange={(e) => {
                     setOffset(0);
-                    setFilters({ ...filters, from: e.target.value });
+                    setFilters({ ...filters, q: e.target.value });
                   }}
                 />
-              </label>
-              <label>
-                <span>По</span>
-                <input
-                  type="date"
-                  value={filters.to}
-                  min={filters.from || undefined}
-                  onChange={(e) => {
-                    setOffset(0);
-                    setFilters({ ...filters, to: e.target.value });
-                  }}
-                />
-              </label>
-            </div>
-          </form>
+              </div>
+              <div className="order-filters-extra">
+                <label className="order-filter-source">
+                  <span>Магазин</span>
+                  <select
+                    aria-label="Магазин"
+                    value={filters.source}
+                    onChange={(e) => {
+                      setOffset(0);
+                      setFilters({ ...filters, source: e.target.value });
+                    }}
+                  >
+                    <option value="ALL">Все магазины</option>
+                    <option>STOREBOOKS</option>
+                    <option>MANGASTORE</option>
+                  </select>
+                </label>
+                <label className="order-filter-type">
+                  <span>Получение</span>
+                  <select
+                    aria-label="Способ получения"
+                    value={filters.type}
+                    onChange={(e) => {
+                      setOffset(0);
+                      setFilters({ ...filters, type: e.target.value });
+                    }}
+                  >
+                    <option value="all">Получение: все</option>
+                    <option value="delivery">Доставка</option>
+                    <option value="pickup">Самовывоз</option>
+                    <option value="mail">Почта</option>
+                  </select>
+                </label>
+                <label className="order-filter-date" data-prefix="С">
+                  <span>С</span>
+                  <input
+                    type="date"
+                    aria-label="Дата с"
+                    value={filters.from}
+                    onChange={(e) => {
+                      setOffset(0);
+                      setFilters({ ...filters, from: e.target.value });
+                    }}
+                  />
+                </label>
+                <label className="order-filter-date" data-prefix="По">
+                  <span>По</span>
+                  <input
+                    type="date"
+                    aria-label="Дата по"
+                    value={filters.to}
+                    min={filters.from || undefined}
+                    onChange={(e) => {
+                      setOffset(0);
+                      setFilters({ ...filters, to: e.target.value });
+                    }}
+                  />
+                </label>
+              </div>
+            </form>
+          </div>
           {error && !form && (
             <p role="alert" className="orders-error">
               {error}

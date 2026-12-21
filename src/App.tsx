@@ -1293,110 +1293,118 @@ export default function App() {
             )}
             {c && a ? (
               <>
-                <header className="chat-header">
-                  <button
-                    className="back"
-                    aria-label="Назад к списку"
-                    onClick={() => setSelected(null)}
-                  >
-                    <ArrowLeft size={20} />
-                  </button>
-                  <span className={"workspace-platform " + a.platform}>
-                    <PlatformIcon platform={a.platform} />
-                  </span>
-                  <div className="workspace-contact">
-                    <div className="workspace-contact-title">
-                      <h2>
-                        {c.username
-                          ? "@" + c.username.replace(/^@/, "")
-                          : c.name}
-                      </h2>
-                      <StoreBadge name={a.name} color={a.color} />
-                    </div>
-                    {a.adapter === "instagram-graph" && (
-                      <InstagramReplyWindowBadge
-                        conversation={c}
-                        messages={messages}
-                        onExpired={() => setInstagramWindowExpiredId(c.id)}
-                      />
-                    )}
-                  </div>
-                  <button
-                    className="icon create-order"
-                    title="Создать заказ"
-                    aria-label={
-                      orderPanelOpen
-                        ? "Свернуть панель заказа"
-                        : "Создать заказ"
-                    }
-                    aria-pressed={orderPanelOpen}
-                    onClick={() => {
-                      if (orderPanelOpen) {
-                        setOrderCloseRequest((x) => x + 1);
-                        return;
-                      }
-                      setOrderContext({ conversation: c, account: a });
-                      setOrderRequest((x) => x + 1);
-                    }}
-                  >
-                    <Package size={17} />
-                    <span>
-                      {orderPanelOpen ? "Свернуть заказ" : "Создать заказ"}
+                <div className="chat-top-bar">
+                  <header className="chat-header">
+                    <button
+                      className="back"
+                      aria-label="Назад к списку"
+                      onClick={() => setSelected(null)}
+                    >
+                      <ArrowLeft size={20} />
+                    </button>
+                    <span className={"workspace-platform " + a.platform}>
+                      <PlatformIcon platform={a.platform} />
                     </span>
-                  </button>
-                  <button
-                    title="Информация о клиенте"
-                    aria-label="Информация о клиенте"
-                    className={info ? "icon active-icon" : "icon"}
-                    onClick={() => setInfo(!info)}
-                  >
-                    <Info size={21} />
-                  </button>
-                </header>
-                <div className="chat-context">
-                  <select
-                    className="stage-select"
-                    aria-label="Статус диалога"
-                    value={c.stage || ""}
-                    onChange={(e) =>
-                      void action(() =>
-                        api(`/conversations/${c.id}/stage`, "PATCH", {
-                          stage: e.target.value,
-                        }),
-                      )
-                    }
-                  >
-                    <option value="">Без статуса</option>
-                    <option value="new">Новый</option>
-                    <option value="paid">Оплачен</option>
-                    <option value="waiting">Ждёт</option>
-                  </select>
-                  <button
-                    className={
-                      "icon mark-unread" +
-                      (unreadMarkedId === c.id ? " is-confirmed" : "")
-                    }
-                    title={
-                      unreadMarkedId === c.id
-                        ? "Отмечено непрочитанным"
-                        : "Отметить непрочитанным"
-                    }
-                    aria-label="Отметить непрочитанным"
-                    onClick={() => void markUnread(c.id)}
-                  >
-                    {unreadMarkedId === c.id ? (
-                      <Check size={20} />
-                    ) : (
-                      <Mail size={20} />
-                    )}
-                  </button>
-                  <span className="context-right">
-                    {a.state === "connected"
-                      ? "Подключено"
-                      : a.state === "offline"
-                        ? "Нет подключения"
-                        : "Не настроено"}
-                  </span>
+                    <div className="workspace-contact">
+                      <div className="workspace-contact-title">
+                        <h2
+                          title={
+                            c.username
+                              ? "@" + c.username.replace(/^@/, "")
+                              : c.name
+                          }
+                        >
+                          {c.username
+                            ? "@" + c.username.replace(/^@/, "")
+                            : c.name}
+                        </h2>
+                        <StoreBadge name={a.name} color={a.color} />
+                      </div>
+                      {a.adapter === "instagram-graph" && (
+                        <InstagramReplyWindowBadge
+                          conversation={c}
+                          messages={messages}
+                          onExpired={() => setInstagramWindowExpiredId(c.id)}
+                        />
+                      )}
+                    </div>
+                    <button
+                      className="icon create-order"
+                      title="Создать заказ"
+                      aria-label={
+                        orderPanelOpen
+                          ? "Свернуть панель заказа"
+                          : "Создать заказ"
+                      }
+                      aria-pressed={orderPanelOpen}
+                      onClick={() => {
+                        if (orderPanelOpen) {
+                          setOrderCloseRequest((x) => x + 1);
+                          return;
+                        }
+                        setOrderContext({ conversation: c, account: a });
+                        setOrderRequest((x) => x + 1);
+                      }}
+                    >
+                      <Package size={17} />
+                      <span>
+                        {orderPanelOpen ? "Свернуть заказ" : "Создать заказ"}
+                      </span>
+                    </button>
+                    <button
+                      title="Информация о клиенте"
+                      aria-label="Информация о клиенте"
+                      className={info ? "icon active-icon" : "icon"}
+                      onClick={() => setInfo(!info)}
+                    >
+                      <Info size={21} />
+                    </button>
+                  </header>
+                  <div className="chat-context">
+                    <select
+                      className="stage-select"
+                      aria-label="Статус диалога"
+                      value={c.stage || ""}
+                      onChange={(e) =>
+                        void action(() =>
+                          api(`/conversations/${c.id}/stage`, "PATCH", {
+                            stage: e.target.value,
+                          }),
+                        )
+                      }
+                    >
+                      <option value="">Без статуса</option>
+                      <option value="new">Новый</option>
+                      <option value="paid">Оплачен</option>
+                      <option value="waiting">Ждёт</option>
+                    </select>
+                    <button
+                      className={
+                        "icon mark-unread" +
+                        (unreadMarkedId === c.id ? " is-confirmed" : "")
+                      }
+                      title={
+                        unreadMarkedId === c.id
+                          ? "Отмечено непрочитанным"
+                          : "Отметить непрочитанным"
+                      }
+                      aria-label="Отметить непрочитанным"
+                      onClick={() => void markUnread(c.id)}
+                    >
+                      {unreadMarkedId === c.id ? (
+                        <Check size={20} />
+                      ) : (
+                        <Mail size={20} />
+                      )}
+                    </button>
+                    <span className="context-right">
+                      {a.state === "connected"
+                        ? "Подключено"
+                        : a.state === "offline"
+                          ? "Нет подключения"
+                          : "Не настроено"}
+                    </span>
+                  </div>
                 </div>
                 <div
                   className="messages"
@@ -1748,12 +1756,8 @@ export default function App() {
                       ответить в приложении Instagram.
                     </p>
                   )}
-                  <div className="composer-bottom">
-                    <span>
-                      Enter — отправить · / — шаблоны · Alt + ↑↓ — чаты · Ctrl +
-                      1–9 — отправить шаблон
-                    </span>
-                    {mode === "demo" && (
+                  {mode === "demo" && (
+                    <div className="composer-bottom">
                       <button
                         onClick={() =>
                           action(() =>
@@ -1766,8 +1770,8 @@ export default function App() {
                         <Plus size={13} />
                         Тестовое входящее
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </>
             ) : (
