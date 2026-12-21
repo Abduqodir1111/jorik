@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { instagramReplyWindow } from "../shared/instagram-reply-window";
+import {
+  formatMetaRemaining,
+  instagramReplyWindow,
+} from "../shared/instagram-reply-window";
 const now = Date.parse("2026-11-10T08:00:00Z");
 const conversation = { id: "selected", lastIncomingAt: "2026-11-10T07:00:00Z" };
 test("Instagram opens from conversation metadata before history loads and when its page has only outgoing messages", () => {
@@ -68,4 +71,10 @@ test("Instagram unknown, expired and invalid timestamps fail closed without NaN;
     ),
     { closed: false, remainingMinutes: 1 },
   );
+});
+test("formatMetaRemaining renders hours and minutes compactly", () => {
+  assert.equal(formatMetaRemaining(1210), "20ч 10м");
+  assert.equal(formatMetaRemaining(120), "2ч");
+  assert.equal(formatMetaRemaining(45), "45м");
+  assert.equal(formatMetaRemaining(1), "1м");
 });

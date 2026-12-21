@@ -12,6 +12,7 @@ import { registerProfilePhotos } from "./profile-photos.js";
 import { PushService, loadVapid, type PushOptions } from "./push.js";
 import { registerConversationTrash } from "./conversation-trash.js";
 import { registerOrders } from "./orders.js";
+import { CourierSyncService } from "./courier-sync.js";
 import { imageMime } from "./telegram-photos.js";
 import { registerMetaWebhook } from "./meta-webhook.js";
 import { metaWebhookInbox } from "./meta-webhook-inbox.js";
@@ -766,6 +767,8 @@ export async function createApp(opts: {
   );
   const archive = registerArchive(app, store, opts.dataDir, opts.archive);
   registerOrders(app, store);
+  const courierSync = new CourierSyncService(db, store);
+  courierSync.register(app);
   registerConversationTrash(app, store);
   registerProfilePhotos(app, store, async (id) => {
     const c = store.conversation(id),
@@ -1104,10 +1107,24 @@ export async function createApp(opts: {
             .flush()
             .catch(() => console.warn("Web Push queue unavailable"));
         }, 5000);
+  const courierTimer =
+    opts.worker === false
+      ? undefined
+      : setInterval(
+          () => {
+            if (!courierSync.getConfig().spreadsheetId) return;
+            void courierSync
+              .syncNow()
+              .catch(() => console.warn("Courier sheet sync failed"));
+          },
+          6 * 60 * 60 * 1000,
+        );
+  courierTimer?.unref();
   app.addHook("preClose", async () => {
     clearInterval(draftCleanup);
     clearInterval(maintenance);
     clearInterval(pushTimer);
+    clearInterval(courierTimer);
     await push.close();
     clearTimeout(publishTimer);
     inbox.close();

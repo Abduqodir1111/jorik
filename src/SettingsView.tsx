@@ -12,8 +12,11 @@ import {
   Users,
   ChevronRight,
   Bell,
+  RefreshCw,
 } from "lucide-react";
 import { useOperator } from "./OperatorContext";
+import { api } from "./api";
+import type { CourierSyncConfig, CourierSyncStatus } from "../shared/orders";
 import type { Mode } from "../shared/types";
 import "./settings-view.css";
 import { MAX_QUICK_REPLIES, quickReplyHotkey } from "../shared/quick-replies";
@@ -68,6 +71,72 @@ export default function SettingsView({
   const [name, setName] = useState(ownerName),
     [busy, setBusy] = useState(false),
     [result, setResult] = useState("");
+  const [courierUrl, setCourierUrl] = useState("");
+  const [courierConfig, setCourierConfig] = useState<CourierSyncConfig | null>(
+    null,
+  );
+  const [courierBusy, setCourierBusy] = useState(false);
+  const [courierMsg, setCourierMsg] = useState("");
+  useEffect(() => {
+    let active = true;
+    api<CourierSyncConfig>("/courier-sync/config")
+      .then((cfg) => {
+        if (!active) return;
+        setCourierConfig(cfg);
+        setCourierUrl(cfg.url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  async function saveCourierUrl() {
+    if (courierBusy) return;
+    setCourierBusy(true);
+    setCourierMsg("");
+    try {
+      const cfg = await api<CourierSyncConfig>("/courier-sync/config", "PUT", {
+        url: courierUrl,
+      });
+      setCourierConfig(cfg);
+      setCourierUrl(cfg.url);
+      setCourierMsg(
+        cfg.spreadsheetId ? "Ссылка сохранена" : "Синхронизация отключена",
+      );
+    } catch (e) {
+      setCourierMsg(
+        e instanceof Error ? e.message : "Не удалось сохранить ссылку",
+      );
+    } finally {
+      setCourierBusy(false);
+    }
+  }
+  async function runCourierSync() {
+    if (courierBusy) return;
+    setCourierBusy(true);
+    setCourierMsg("");
+    try {
+      const res = await api<{ ok: boolean; status: CourierSyncStatus }>(
+        "/courier-sync/run",
+        "POST",
+        {},
+      );
+      setCourierConfig((old) =>
+        old ? { ...old, status: res.status } : old,
+      );
+      setCourierMsg(
+        res.status.error
+          ? res.status.error
+          : `Готово: обновлено ${res.status.updatedTotal} (оплачено: ${res.status.updatedPaid}, отказов: ${res.status.updatedRefused})`,
+      );
+    } catch (e) {
+      setCourierMsg(
+        e instanceof Error ? e.message : "Не удалось выполнить синхронизацию",
+      );
+    } finally {
+      setCourierBusy(false);
+    }
+  }
   const previousOwnerName = useRef(ownerName);
   useEffect(() => {
     const previous = previousOwnerName.current;
@@ -486,6 +555,79 @@ export default function SettingsView({
               {mode === "demo" ? " · Демо" : ""}
             </span>
           </div>
+        </section>
+
+        <section className="settings-card courier-sync-card">
+          <header>
+            <h2>Таблица курьера (Google Sheets)</h2>
+          </header>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveCourierUrl();
+            }}
+          >
+            <div className="profile-name-row">
+              <input
+                type="url"
+                value={courierUrl}
+                disabled={courierBusy}
+                onChange={(e) => {
+                  setCourierUrl(e.target.value);
+                  setCourierMsg("");
+                }}
+                aria-label="Ссылка на Google Таблицу курьера"
+                placeholder="https://docs.google.com/spreadsheets/d/…"
+                autoComplete="off"
+              />
+              <button
+                type="submit"
+                className="primary settings-save"
+                disabled={courierBusy}
+                aria-label="Сохранить ссылку таблицы"
+              >
+                <Save size={16} />
+                <span>Сохранить</span>
+              </button>
+            </div>
+          </form>
+          <div className="courier-sync-actions">
+            <button
+              type="button"
+              className="secondary courier-sync-run"
+              disabled={courierBusy || !courierConfig?.spreadsheetId}
+              onClick={() => void runCourierSync()}
+            >
+              <RefreshCw
+                size={15}
+                className={courierBusy ? "is-spinning" : ""}
+              />
+              <span>
+                {courierBusy ? "Синхронизация…" : "Синхронизировать сейчас"}
+              </span>
+            </button>
+          </div>
+          {courierConfig?.status.lastSyncAt && (
+            <small className="settings-inline-status">
+              Последняя синхронизация:{" "}
+              {new Date(courierConfig.status.lastSyncAt).toLocaleString(
+                "ru-RU",
+                {
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                },
+              )}{" "}
+              · обновлено: {courierConfig.status.updatedTotal}
+            </small>
+          )}
+          {courierMsg && (
+            <small className="settings-inline-status" role="status">
+              {courierMsg}
+            </small>
+          )}
         </section>
 
         <ConversationTrash />

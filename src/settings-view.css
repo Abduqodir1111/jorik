@@ -591,3 +591,25 @@
     align-items: center;
   }
 }
+.courier-sync-actions {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.courier-sync-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 9px;
+}
+.courier-sync-run .is-spinning {
+  animation: courier-spin 0.9s linear infinite;
+}
+@keyframes courier-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -2,7 +2,12 @@ import { HttpError } from "./http-error.js";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { districts, manualSources, type Order } from "../shared/orders.js";
+import {
+  districts,
+  manualSources,
+  type CustomerRefusal,
+  type Order,
+} from "../shared/orders.js";
 import type { Store } from "./store.js";
 const date = z
   .string()
@@ -103,6 +108,9 @@ export function registerOrders(app: FastifyInstance, store: Store) {
         q: z.string().trim().max(200).default(""),
         source: z.enum(["ALL", "STOREBOOKS", "MANGASTORE"]).default("ALL"),
         type: z.enum(["all", "delivery", "pickup", "mail"]).default("all"),
+        status: z
+          .enum(["all", "unpaid", "paid", "courier_refused"])
+          .default("all"),
         from: date.optional(),
         to: date.optional(),
         offset: z.coerce.number().int().min(0).max(1000000).default(0),
@@ -126,6 +134,13 @@ export function registerOrders(app: FastifyInstance, store: Store) {
     if (q.type !== "all") {
       where.push("json_extract(data,'$.deliveryType')=?");
       values.push(q.type);
+    }
+    if (q.status === "paid") {
+      where.push("refused=0 AND json_extract(data,'$.isPaid')=1");
+    } else if (q.status === "unpaid") {
+      where.push("refused=0 AND COALESCE(json_extract(data,'$.isPaid'),0)=0");
+    } else if (q.status === "courier_refused") {
+      where.push("COALESCE(json_extract(data,'$.courierRefused'),0)=1");
     }
     if (q.from) {
       where.push("date>=?");
@@ -303,18 +318,116 @@ export function registerOrders(app: FastifyInstance, store: Store) {
     const existing = get(req.params.id);
     checkVersion(existing, req.headers["if-match"]);
     const o = validate(req.body, existing);
+    const nextData: Record<string, unknown> = { ...o };
+    if (existing.courierRefused && o.date === existing.date && !o.isPaid) {
+      nextData.courierRefused = true;
+    }
     db.prepare(
       "UPDATE orders SET date=?,phone=?,data=?,updated_at=? WHERE id=?",
     ).run(
       o.date,
       o.phone,
-      JSON.stringify(o),
+      JSON.stringify(nextData),
       nextVersion(existing),
       req.params.id,
     );
     store.ordersChanged();
     return get(req.params.id);
   });
+  app.post<{ Params: { id: string } }>(
+    "/api/orders/:id/reschedule",
+    async (req) => {
+      const existing = get(req.params.id);
+      checkVersion(existing, req.headers["if-match"]);
+      const { date: nextDate } = z
+        .object({ date })
+        .strict()
+        .parse(req.body);
+      const parsed = JSON.parse(
+        (
+          db
+            .prepare("SELECT data FROM orders WHERE id=?")
+            .get(req.params.id) as { data: string }
+        ).data,
+      ) as Record<string, unknown>;
+      parsed.date = nextDate;
+      delete parsed.courierRefused;
+      db.prepare("UPDATE orders SET date=?,data=?,updated_at=? WHERE id=?").run(
+        nextDate,
+        JSON.stringify(parsed),
+        nextVersion(existing),
+        req.params.id,
+      );
+      store.ordersChanged();
+      return get(req.params.id);
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    "/api/orders/:id/courier-refuse-delete",
+    async (req) => {
+      const existing = get(req.params.id);
+      checkVersion(existing, req.headers["if-match"]);
+      const formattedDate = existing.date.split("-").reverse().join(".");
+      const note = `⚠️ Отказ от доставки (${formattedDate})`;
+      const now = new Date().toISOString();
+      db.transaction(() => {
+        const phones = [
+          existing.phone,
+          ...(existing.additionalPhone ? [existing.additionalPhone] : []),
+        ];
+        for (const phone of phones) {
+          db.prepare(
+            "INSERT INTO customer_refusals(id,phone,conversation_id,note,order_date,created_at) VALUES(?,?,?,?,?,?)",
+          ).run(
+            randomUUID(),
+            phone,
+            existing.conversationId,
+            note,
+            existing.date,
+            now,
+          );
+        }
+        db.prepare("DELETE FROM orders WHERE id=?").run(req.params.id);
+      })();
+      store.ordersChanged();
+      store.changed();
+      return { ok: true, note };
+    },
+  );
+  app.get<{ Querystring: { phone?: string; conversationId?: string } }>(
+    "/api/orders/refusals",
+    async (req) => {
+      const phone = req.query.phone;
+      const conversationId = req.query.conversationId;
+      if (conversationId) z.string().uuid().parse(conversationId);
+      if (phone)
+        z.string()
+          .regex(/^\+998\d{9}$/)
+          .parse(phone);
+      const rows = (
+        phone && conversationId
+          ? db
+              .prepare(
+                "SELECT id,phone,conversation_id AS conversationId,note,order_date AS orderDate,created_at AS createdAt FROM customer_refusals WHERE phone=? OR conversation_id=? ORDER BY created_at DESC LIMIT 20",
+              )
+              .all(phone, conversationId)
+          : phone
+            ? db
+                .prepare(
+                  "SELECT id,phone,conversation_id AS conversationId,note,order_date AS orderDate,created_at AS createdAt FROM customer_refusals WHERE phone=? ORDER BY created_at DESC LIMIT 20",
+                )
+                .all(phone)
+            : conversationId
+              ? db
+                  .prepare(
+                    "SELECT id,phone,conversation_id AS conversationId,note,order_date AS orderDate,created_at AS createdAt FROM customer_refusals WHERE conversation_id=? ORDER BY created_at DESC LIMIT 20",
+                  )
+                  .all(conversationId)
+              : []
+      ) as CustomerRefusal[];
+      return rows;
+    },
+  );
   app.patch<{ Params: { id: string } }>(
     "/api/orders/:id/refused",
     async (req) => {

@@ -3,6 +3,7 @@ import { Check, ClipboardPaste, ExternalLink, Package, X } from "lucide-react";
 import {
   districts,
   manualSources,
+  type CustomerRefusal,
   type Order,
   type OrderInput,
 } from "../shared/orders";
@@ -19,6 +20,7 @@ type Props = {
   onAmount: (v: string) => void;
   onChange: (patch: Partial<OrderInput>) => void;
   history: Order[];
+  refusals?: CustomerRefusal[];
   onHistory: () => void;
   editing: boolean;
   busy: boolean;
@@ -34,6 +36,7 @@ export default function CompactOrderForm({
   onAmount,
   onChange,
   history,
+  refusals = [],
   onHistory,
   editing,
   busy,
@@ -267,6 +270,12 @@ export default function CompactOrderForm({
         >
           + Добавить доп. номер
         </button>
+      )}
+      {refusals.length > 0 && (
+        <div className="customer-refusal-alert" role="alert">
+          <strong>⚠️ Был отказ ({refusals.length})</strong>
+          <span>{refusals[0].note}</span>
+        </div>
       )}
       {history.length > 0 && (
         <section className="repeat-customer" aria-label="История клиента">

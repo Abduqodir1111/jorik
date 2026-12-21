@@ -38,8 +38,30 @@ export interface OrderInput {
 export interface Order extends OrderInput {
   id: string;
   refused: boolean;
+  courierRefused?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+export interface CustomerRefusal {
+  id: string;
+  phone: string;
+  conversationId: string | null;
+  note: string;
+  orderDate: string;
+  createdAt: string;
+}
+export interface CourierSyncStatus {
+  lastSyncAt: string | null;
+  updatedPaid: number;
+  updatedRefused: number;
+  updatedTotal: number;
+  checkedSheets: number;
+  error: string | null;
+}
+export interface CourierSyncConfig {
+  url: string;
+  spreadsheetId: string | null;
+  status: CourierSyncStatus;
 }
 export function localDate(now = new Date()) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;

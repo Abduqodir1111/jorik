@@ -14,7 +14,12 @@ import OrderCard from "./OrderCard";
 import { coalesceAsync } from "./refresh-queue";
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { Plus, X, Download, Eye, SlidersHorizontal, Filter } from "lucide-react";
-import { localDate, type Order, type OrderInput } from "../shared/orders";
+import {
+  localDate,
+  type CustomerRefusal,
+  type Order,
+  type OrderInput,
+} from "../shared/orders";
 import type { Account, Conversation } from "../shared/types";
 import { exportToExcel, downloadDelivery } from "./orders-export";
 async function request<T>(
@@ -87,9 +92,28 @@ function compactGroupTitle(value: string) {
       .replace(/\.$/, "")
   );
 }
+function compactSumK(value: number) {
+  if (value >= 1000) {
+    const thousands = Math.round(value / 1000);
+    return `${thousands.toLocaleString("ru-RU")}к`;
+  }
+  return value.toLocaleString("ru-RU");
+}
+function summarizeDayOrders(items: Order[]) {
+  let totalAmount = 0;
+  let paidAmount = 0;
+  for (const order of items) {
+    if (order.refused) continue;
+    totalAmount += order.amount;
+    if (order.isPaid) paidAmount += order.amount;
+  }
+  const unpaidAmount = Math.max(0, totalAmount - paidAmount);
+  return { totalAmount, paidAmount, unpaidAmount };
+}
 export default function Orders({
   visible,
   context,
+  editOrder,
   openRequest,
   closeRequest,
   onCloseRequest,
@@ -103,6 +127,7 @@ export default function Orders({
   conversations: Conversation[];
   onOpenChat: (id: string) => void;
   context?: OrderContext;
+  editOrder?: Order;
   openRequest: number;
   closeRequest: number;
   onCloseRequest: () => void;
@@ -112,10 +137,14 @@ export default function Orders({
     [form, setForm] = useState<OrderInput | null>(null),
     [editing, setEditing] = useState<Order | null>(null);
   const [historyOrders, setHistoryOrders] = useState<Order[]>([]);
+  const [customerRefusals, setCustomerRefusals] = useState<CustomerRefusal[]>(
+    [],
+  );
   const [filters, setFilters] = useState({
     q: "",
     source: "ALL",
     type: "all",
+    status: "all",
     from: "",
     to: "",
   });
@@ -134,6 +163,7 @@ export default function Orders({
   const hasActiveFilters =
     filters.source !== "ALL" ||
     filters.type !== "all" ||
+    filters.status !== "all" ||
     Boolean(filters.from) ||
     Boolean(filters.to);
   const [exportDay, setExportDay] = useState<string | null>(null);
@@ -258,9 +288,9 @@ export default function Orders({
   useEffect(() => {
     if (openRequest && openRequest !== currentRequest.current) {
       currentRequest.current = openRequest;
-      open(undefined, context);
+      open(editOrder, context);
     }
-  }, [openRequest, context]);
+  }, [openRequest, editOrder, context]);
   useEffect(() => {
     onPanelChange(!!form);
   }, [!!form, onPanelChange]);
@@ -447,6 +477,78 @@ export default function Orders({
     (order: Order) => void modify(order, "delete"),
     [modify],
   );
+  const rescheduleOrder = useCallback(
+    async (order: Order, nextDate: string) => {
+      if (busy || !nextDate) return;
+      setBusy(true);
+      try {
+        await request(
+          "/" + order.id + "/reschedule",
+          "POST",
+          { date: nextDate },
+          order.updatedAt,
+        );
+        await load();
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, load],
+  );
+  const courierRefuseDeleteOrder = useCallback(
+    async (order: Order) => {
+      if (busy) return;
+      if (
+        !window.confirm(
+          "Удалить заказ и сохранить в истории клиента пометку об отказе от доставки?",
+        )
+      )
+        return;
+      setBusy(true);
+      try {
+        await request(
+          "/" + order.id + "/courier-refuse-delete",
+          "POST",
+          {},
+          order.updatedAt,
+        );
+        await load();
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, load],
+  );
+  useEffect(() => {
+    if (!form) {
+      setCustomerRefusals([]);
+      return;
+    }
+    const validPhone = /^\+998\d{9}$/.test(form.phone) ? form.phone : "";
+    const convId = form.conversationId || "";
+    if (!validPhone && !convId) {
+      setCustomerRefusals([]);
+      return;
+    }
+    let active = true;
+    const params = new URLSearchParams();
+    if (validPhone) params.set("phone", validPhone);
+    if (convId) params.set("conversationId", convId);
+    void request<CustomerRefusal[]>("/refusals?" + params.toString())
+      .then((list) => {
+        if (active) setCustomerRefusals(list);
+      })
+      .catch(() => {
+        if (active) setCustomerRefusals([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [form?.phone, form?.conversationId]);
   const groups = useMemo(() => {
     const map = new Map<string, Order[]>();
     for (const order of orders) {
@@ -460,6 +562,7 @@ export default function Orders({
         day,
         items,
         sheet: generateDeliveryWorksheet(items),
+        totals: summarizeDayOrders(items),
       }));
   }, [orders]);
   async function exportDayFile(day: string) {
@@ -578,6 +681,22 @@ export default function Orders({
                     <option value="mail">Почта</option>
                   </select>
                 </label>
+                <label className="order-filter-status">
+                  <span>Статус</span>
+                  <select
+                    aria-label="Статус оплаты"
+                    value={filters.status}
+                    onChange={(e) => {
+                      setOffset(0);
+                      setFilters({ ...filters, status: e.target.value });
+                    }}
+                  >
+                    <option value="all">Все статусы</option>
+                    <option value="unpaid">Не оплачено</option>
+                    <option value="paid">Оплачено</option>
+                    <option value="courier_refused">Отказы</option>
+                  </select>
+                </label>
                 <label className="order-filter-date" data-prefix="С">
                   <span>С</span>
                   <input
@@ -617,12 +736,42 @@ export default function Orders({
               <p>Измените фильтры или добавьте заказ.</p>
             </div>
           )}
-          {groups.map(({ day, items, sheet }, index) => (
+          {groups.map(({ day, items, sheet, totals }, index) => (
             <DayAccordion
               key={day}
               title={groupTitle(day)}
               mobileTitle={compactGroupTitle(day)}
               count={items.length}
+              desktopSummary={
+                totals.totalAmount > 0 ? (
+                  <>
+                    <span className="day-sum-sep" aria-hidden="true">
+                      ·
+                    </span>
+                    <strong className="day-sum-total">
+                      {totals.totalAmount.toLocaleString("ru-RU")} сум
+                    </strong>
+                    <span className="day-sum-split">
+                      (
+                      <span className="day-sum-paid">
+                        опл. {totals.paidAmount.toLocaleString("ru-RU")}
+                      </span>
+                      {" / "}
+                      <span className="day-sum-unpaid">
+                        к опл. {totals.unpaidAmount.toLocaleString("ru-RU")}
+                      </span>
+                      )
+                    </span>
+                  </>
+                ) : null
+              }
+              mobileSummary={
+                totals.totalAmount > 0
+                  ? totals.paidAmount > 0
+                    ? `${totals.totalAmount.toLocaleString("ru-RU")} сум (опл. ${compactSumK(totals.paidAmount)})`
+                    : `${totals.totalAmount.toLocaleString("ru-RU")} сум`
+                  : null
+              }
               open={dayOpen[day] ?? index < 3}
               onToggle={() =>
                 setDayOpen((old) => ({
@@ -687,6 +836,12 @@ export default function Orders({
                     onEdit={open}
                     onRefuse={refuseOrder}
                     onDelete={deleteOrder}
+                    onReschedule={(order, nextDate) =>
+                      void rescheduleOrder(order, nextDate)
+                    }
+                    onCourierRefuseDelete={(order) =>
+                      void courierRefuseDeleteOrder(order)
+                    }
                     onOpenChat={onOpenChat}
                   />
                 ))}
@@ -748,6 +903,7 @@ export default function Orders({
             onAmount={setAmount}
             onChange={(patch) => setForm((f) => (f ? { ...f, ...patch } : f))}
             history={phoneHistory}
+            refusals={customerRefusals}
             onHistory={() => setHistory(true)}
             editing={!!editing}
             busy={busy}

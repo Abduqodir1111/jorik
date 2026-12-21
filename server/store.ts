@@ -14,7 +14,7 @@ import {
   type IncomingEvent,
   type Adapter,
 } from "./adapters.js";
-const conversationSelect = `SELECT c.id,c.account_id AS accountId,c.external_id AS externalId,c.name,c.username,c.stage,c.unread,(c.unread>0) AS needsReply,c.updated_at AS updatedAt,c.draft,c.draft_version AS draftVersion,c.deleted_at AS deletedAt,(SELECT MAX(created_at) FROM messages WHERE conversation_id=c.id AND direction='in') AS lastIncomingAt,COALESCE((SELECT text FROM messages WHERE conversation_id=c.id AND deleted_at IS NULL ORDER BY created_at DESC,rowid DESC LIMIT 1),'') AS preview FROM conversations c`;
+const conversationSelect = `SELECT c.id,c.account_id AS accountId,c.external_id AS externalId,c.name,c.username,c.stage,c.unread,(c.unread>0) AS needsReply,c.updated_at AS updatedAt,c.draft,c.draft_version AS draftVersion,c.deleted_at AS deletedAt,EXISTS(SELECT 1 FROM customer_refusals cr WHERE cr.conversation_id=c.id) AS hasRefusal,(SELECT cr.note FROM customer_refusals cr WHERE cr.conversation_id=c.id ORDER BY cr.created_at DESC LIMIT 1) AS refusalNote,(SELECT MAX(created_at) FROM messages WHERE conversation_id=c.id AND direction='in') AS lastIncomingAt,COALESCE((SELECT text FROM messages WHERE conversation_id=c.id AND deleted_at IS NULL ORDER BY created_at DESC,rowid DESC LIMIT 1),'') AS preview FROM conversations c`;
 export class Store {
   constructor(
     public db: DB,
@@ -104,7 +104,11 @@ export class Store {
             " WHERE c.deleted_at IS NULL ORDER BY c.updated_at DESC,c.id ASC",
         )
         .all() as Conversation[]
-    ).map((c) => ({ ...c, needsReply: c.unread > 0 }));
+    ).map((c) => ({
+      ...c,
+      needsReply: c.unread > 0,
+      hasRefusal: Boolean(c.hasRefusal),
+    }));
   }
   conversation(id: string) {
     const c = this.db.prepare(conversationSelect + " WHERE c.id=?").get(id) as
@@ -113,7 +117,7 @@ export class Store {
       throw Object.assign(new HttpError("Диалог не найден"), {
         statusCode: 404,
       });
-    return { ...c, needsReply: c.unread > 0 };
+    return { ...c, needsReply: c.unread > 0, hasRefusal: Boolean(c.hasRefusal) };
   }
   revealForIncoming(id: string, createdAt: string, live = false) {
     const timestamp = Date.parse(createdAt);

@@ -27,7 +27,11 @@ import { reconcileList } from "./reconcile-list";
 import PlatformIcon from "./PlatformIcon";
 import AccountName from "./AccountName";
 import { recentConversations } from "../shared/inbox";
-import { instagramReplyWindow } from "../shared/instagram-reply-window";
+import {
+  formatMetaRemaining,
+  instagramReplyWindow,
+} from "../shared/instagram-reply-window";
+import type { Order } from "../shared/orders";
 import TelegramConnect from "./TelegramConnect";
 import {
   lazy,
@@ -102,20 +106,38 @@ function InstagramReplyWindowBadge({
     return () => clearInterval(timer);
   }, [windowState.closed]);
 
+  const urgent = !windowState.closed && windowState.remainingMinutes < 120;
+
   return (
     <span
-      className={"meta-reply-window " + (windowState.closed ? "closed" : "")}
+      className={
+        "meta-reply-window" +
+        (windowState.closed ? " closed" : urgent ? " urgent" : "")
+      }
       title="Расчёт от последнего входящего сообщения; возможность ответа также зависит от разрешений Meta"
     >
       {windowState.closed
         ? "Окно ответа Meta закрыто"
-        : `Окно Meta: ещё ${windowState.remainingMinutes} мин`}
+        : `Окно Meta: ${formatMetaRemaining(windowState.remainingMinutes)}`}
     </span>
   );
+}
+function shortChatOrderDate(value: string) {
+  const d = new Date(value + "T12:00:00");
+  if (!Number.isFinite(+d)) return value;
+  return d
+    .toLocaleDateString("ru-RU", { day: "numeric", month: "short" })
+    .replace(/\.$/, "");
+}
+function pickLatestChatOrder(orders: Order[]): Order | null {
+  if (!orders.length) return null;
+  return orders.find((o) => !o.refused) ?? orders[0] ?? null;
 }
 export default function App() {
   const { slots, hydrate, dark, toggleTheme } = useOperator();
   const [orderContext, setOrderContext] = useState<OrderContext | undefined>();
+  const [orderToEdit, setOrderToEdit] = useState<Order | undefined>();
+  const [chatLatestOrder, setChatLatestOrder] = useState<Order | null>(null);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [orderRequest, setOrderRequest] = useState(0);
   const [orderCloseRequest, setOrderCloseRequest] = useState(0);
@@ -531,6 +553,30 @@ export default function App() {
     if (page === "orders" || orderRequest > 0 || orderPanelOpen)
       setOrdersMounted(true);
   }, [page, orderRequest, orderPanelOpen]);
+  useEffect(() => {
+    if (!auth || !selected) {
+      setChatLatestOrder(null);
+      return;
+    }
+    let active = true;
+    const loadLatest = () => {
+      void api<Order[]>(
+        "/orders?conversationId=" + encodeURIComponent(selected),
+      )
+        .then((list) => {
+          if (active) setChatLatestOrder(pickLatestChatOrder(list));
+        })
+        .catch(() => {
+          if (active) setChatLatestOrder(null);
+        });
+    };
+    loadLatest();
+    window.addEventListener("jorik:orders-changed", loadLatest);
+    return () => {
+      active = false;
+      window.removeEventListener("jorik:orders-changed", loadLatest);
+    };
+  }, [auth, selected]);
   useEffect(() => {
     if (archiveOpen) setArchiveMounted(true);
   }, [archiveOpen]);
@@ -1338,6 +1384,16 @@ export default function App() {
                             : c.name}
                         </h2>
                         <StoreBadge name={a.name} color={a.color} />
+                        {c.hasRefusal && (
+                          <span
+                            className="refusal-warning-badge"
+                            title={
+                              c.refusalNote || "У клиента был отказ от доставки"
+                            }
+                          >
+                            ⚠️ Был отказ
+                          </span>
+                        )}
                       </div>
                       {a.adapter === "instagram-graph" && (
                         <InstagramReplyWindowBadge
@@ -1361,6 +1417,7 @@ export default function App() {
                           setOrderCloseRequest((x) => x + 1);
                           return;
                         }
+                        setOrderToEdit(undefined);
                         setOrderContext({ conversation: c, account: a });
                         setOrderRequest((x) => x + 1);
                       }}
@@ -1416,6 +1473,41 @@ export default function App() {
                         <Mail size={20} />
                       )}
                     </button>
+                    {chatLatestOrder && (
+                      <button
+                        type="button"
+                        className={
+                          "chat-order-badge " +
+                          (chatLatestOrder.refused ||
+                          chatLatestOrder.courierRefused
+                            ? "is-refused"
+                            : chatLatestOrder.isPaid
+                              ? "is-paid"
+                              : "is-unpaid")
+                        }
+                        title={`Последний заказ: ${shortChatOrderDate(chatLatestOrder.date)}, ${chatLatestOrder.amount.toLocaleString("ru-RU")} сум — нажмите для редактирования`}
+                        onClick={() => {
+                          setOrderToEdit(chatLatestOrder);
+                          setOrderContext({ conversation: c, account: a });
+                          setOrderRequest((x) => x + 1);
+                        }}
+                      >
+                        <span>{shortChatOrderDate(chatLatestOrder.date)}</span>
+                        <span aria-hidden="true">·</span>
+                        <strong>
+                          {chatLatestOrder.amount.toLocaleString("ru-RU")} сум
+                        </strong>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {chatLatestOrder.refused ||
+                          chatLatestOrder.courierRefused
+                            ? "Отказ"
+                            : chatLatestOrder.isPaid
+                              ? "Опл."
+                              : "Не опл."}
+                        </span>
+                      </button>
+                    )}
                     <span className="context-right">
                       {a.state === "connected"
                         ? "Подключено"
@@ -1828,6 +1920,12 @@ export default function App() {
               a={a}
               messageCount={messages.length}
               unreadMarked={unreadMarkedId === c.id}
+              latestOrder={chatLatestOrder}
+              onOpenOrder={(order) => {
+                setOrderToEdit(order);
+                setOrderContext({ conversation: c, account: a });
+                setOrderRequest((x) => x + 1);
+              }}
               onClose={() => setInfo(false)}
               onMarkUnread={() => void markUnread(c.id)}
               onDelete={() =>
@@ -1873,9 +1971,13 @@ export default function App() {
               conversations={conversations}
               visible={page === "orders"}
               context={orderContext}
+              editOrder={orderToEdit}
               openRequest={orderRequest}
               closeRequest={orderCloseRequest}
-              onCloseRequest={() => setOrderContext(undefined)}
+              onCloseRequest={() => {
+                setOrderContext(undefined);
+                setOrderToEdit(undefined);
+              }}
               onPanelChange={setOrderPanelOpen}
             />
           </Suspense>

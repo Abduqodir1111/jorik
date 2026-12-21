@@ -1,5 +1,14 @@
 import type { Conversation, Message } from "./types.js";
 
+export function formatMetaRemaining(remainingMinutes: number): string {
+  const mins = Math.max(0, Math.floor(remainingMinutes));
+  const hours = Math.floor(mins / 60);
+  const rest = mins % 60;
+  if (hours <= 0) return `${rest}м`;
+  if (rest === 0) return `${hours}ч`;
+  return `${hours}ч ${rest}м`;
+}
+
 // A conversation's timestamp is available before its first history page.
 // Never dereference a history message merely because this window is open.
 export function instagramReplyWindow(

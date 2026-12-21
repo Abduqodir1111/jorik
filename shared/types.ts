@@ -45,6 +45,8 @@ export interface Conversation {
   draft: string;
   draftVersion?: number;
   deletedAt?: string | null;
+  hasRefusal?: boolean;
+  refusalNote?: string | null;
 }
 export interface Attachment {
   address?: string;

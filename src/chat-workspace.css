@@ -32,8 +32,10 @@
 .chat-header .create-order[aria-pressed=true] { color:#fff; background:#2563eb; }
 .chat-header .create-order:hover { color:#fff; }
 .meta-reply-window { display:inline-block; margin-left:8px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; padding:2px 6px; border-radius:99px; font-size:var(--font-caption); line-height:1.4; }
+.meta-reply-window.urgent { color:#be123c; background:#fff1f2; border-color:#fda4af; font-weight:600; }
 .meta-reply-window.closed { color:#be123c; background:#fff1f2; border-color:#fecdd3; }
 .dark .meta-reply-window { background:#78350f44; border-color:#92400e; color:#fcd34d; }
+.dark .meta-reply-window.urgent { background:rgba(159, 18, 57, 0.35); border-color:rgba(244, 63, 94, 0.55); color:#fda4af; }
 .dark .meta-reply-window.closed { background:#4c051944; border-color:#881337; color:#fda4af; }
 .inbox-page .message-row { display:flex; flex-direction:column; align-items:flex-start; margin:12px 0; }
 .inbox-page .message-row.out { align-items:flex-end; }
@@ -403,7 +405,7 @@
     justify-content: center;
   }
   .chat-top-bar .context-right {
-    order: 5;
+    order: 6;
     margin-left: auto;
     flex-shrink: 0;
     white-space: nowrap;
@@ -411,14 +413,14 @@
     color: var(--muted);
   }
   .chat-top-bar .create-order {
-    order: 6;
+    order: 7;
     margin-left: 0;
     flex-shrink: 0;
     padding: 6px 10px;
     font-size: 13px;
   }
   .chat-top-bar .icon[aria-label="Информация о клиенте"] {
-    order: 7;
+    order: 8;
     margin-left: 0;
     flex-shrink: 0;
     padding: 6px;
@@ -543,4 +545,181 @@
     min-height: 38px;
     font-size: var(--font-body);
   }
+}
+.refusal-warning-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 99px;
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.dark .refusal-warning-badge {
+  background: rgba(159, 18, 57, 0.35);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #fda4af;
+}
+.contact-refusal-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border-radius: 9px;
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+  font-size: 13px;
+}
+.dark .contact-refusal-banner {
+  background: rgba(159, 18, 57, 0.28);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #fda4af;
+}
+.contact-refusal-banner small {
+  color: inherit;
+  opacity: 0.9;
+  margin-top: 0;
+}
+
+.chat-order-badge {
+  display: none;
+}
+@media (min-width: 1200px) {
+  .chat-top-bar .chat-order-badge {
+    order: 5;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 99px;
+    border: 1px solid var(--line);
+    background: var(--canvas);
+    color: var(--ink);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: filter 0.15s ease, transform 0.12s ease;
+  }
+  .chat-top-bar .chat-order-badge:hover {
+    filter: brightness(0.96);
+  }
+  .chat-top-bar .chat-order-badge:active {
+    transform: scale(0.97);
+  }
+  .chat-top-bar .chat-order-badge.is-paid {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #065f46;
+  }
+  .dark .chat-top-bar .chat-order-badge.is-paid {
+    background: rgba(6, 95, 70, 0.3);
+    border-color: rgba(52, 211, 153, 0.45);
+    color: #6ee7b7;
+  }
+  .chat-top-bar .chat-order-badge.is-unpaid {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #92400e;
+  }
+  .dark .chat-top-bar .chat-order-badge.is-unpaid {
+    background: rgba(146, 64, 14, 0.3);
+    border-color: rgba(251, 191, 36, 0.4);
+    color: #fcd34d;
+  }
+  .chat-top-bar .chat-order-badge.is-refused {
+    background: #fff1f2;
+    border-color: #fecdd3;
+    color: #be123c;
+  }
+  .dark .chat-top-bar .chat-order-badge.is-refused {
+    background: rgba(159, 18, 57, 0.32);
+    border-color: rgba(244, 63, 94, 0.45);
+    color: #fda4af;
+  }
+}
+
+.contact-latest-order {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 11px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+.contact-latest-order:hover {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+.contact-latest-order:active {
+  transform: scale(0.98);
+}
+.contact-latest-order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.contact-latest-order-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.contact-latest-order-body {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.contact-order-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.contact-order-pill.is-paid {
+  background: #dcfce7;
+  color: #166534;
+}
+.dark .contact-order-pill.is-paid {
+  background: rgba(22, 101, 52, 0.35);
+  color: #86efac;
+}
+.contact-order-pill.is-unpaid {
+  background: #fef3c7;
+  color: #92400e;
+}
+.dark .contact-order-pill.is-unpaid {
+  background: rgba(146, 64, 14, 0.35);
+  color: #fcd34d;
+}
+.contact-order-pill.is-refused {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.dark .contact-order-pill.is-refused {
+  background: rgba(185, 28, 28, 0.35);
+  color: #fca5a5;
 }

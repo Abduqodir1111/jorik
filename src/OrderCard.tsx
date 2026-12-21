@@ -1,6 +1,7 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import {
   Ban,
+  Calendar,
   Mail,
   MapPin,
   Package,
@@ -11,7 +12,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import type { Order } from "../shared/orders";
-import { formatUzPhone } from "../shared/order-form";
+import { formatUzPhone, nextDeliveryDate } from "../shared/order-form";
 import { orderYandexMapUrl } from "../shared/location";
 
 function orderSourceClass(source: string) {
@@ -34,6 +35,8 @@ type Props = {
   onEdit: (order: Order) => void;
   onRefuse: (order: Order) => void;
   onDelete: (order: Order) => void;
+  onReschedule: (order: Order, nextDate: string) => void;
+  onCourierRefuseDelete: (order: Order) => void;
   onOpenChat: (id: string) => void;
 };
 export default memo(function OrderCard({
@@ -42,8 +45,12 @@ export default memo(function OrderCard({
   onEdit,
   onRefuse,
   onDelete,
+  onReschedule,
+  onCourierRefuseDelete,
   onOpenChat,
 }: Props) {
+  const [rescheduling, setRescheduling] = useState(false);
+  const [newDate, setNewDate] = useState(() => nextDeliveryDate());
   const phone = formatUzPhone(order.phone);
   const type =
     order.deliveryType === "mail"
@@ -65,10 +72,68 @@ export default memo(function OrderCard({
   return (
     <article
       role="listitem"
-      className={`order-card ${sourceClass} ${order.refused ? "order-refused" : order.isPaid ? "order-paid" : ""}`}
+      className={`order-card ${sourceClass} ${order.courierRefused ? "order-courier-refused" : ""} ${order.refused ? "order-refused" : order.isPaid ? "order-paid" : ""}`}
       aria-labelledby={`order-client-${order.id}`}
       title={order.source}
     >
+      {order.courierRefused && (
+        <div className="courier-refused-banner" role="alert">
+          <span className="courier-refused-pill">Отказ у курьера</span>
+          {!rescheduling ? (
+            <div className="courier-refused-actions">
+              <button
+                type="button"
+                className="courier-btn-reschedule"
+                disabled={busy}
+                onClick={() => {
+                  setNewDate(nextDeliveryDate());
+                  setRescheduling(true);
+                }}
+              >
+                <Calendar size={13} aria-hidden="true" />
+                Перенести
+              </button>
+              <button
+                type="button"
+                className="courier-btn-delete"
+                disabled={busy}
+                onClick={() => onCourierRefuseDelete(order)}
+              >
+                <Trash2 size={13} aria-hidden="true" />
+                Удалить (отказ)
+              </button>
+            </div>
+          ) : (
+            <div className="courier-reschedule-row">
+              <input
+                type="date"
+                aria-label="Новая дата доставки"
+                value={newDate}
+                onChange={(e) => setNewDate(e.target.value)}
+              />
+              <button
+                type="button"
+                className="primary courier-btn-confirm"
+                disabled={busy || !newDate}
+                onClick={() => {
+                  onReschedule(order, newDate);
+                  setRescheduling(false);
+                }}
+              >
+                ОК
+              </button>
+              <button
+                type="button"
+                className="courier-btn-cancel"
+                disabled={busy}
+                onClick={() => setRescheduling(false)}
+              >
+                Отмена
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       <header className="order-card-header">
         <div className="order-card-client">
           <div className="order-client-line">
