@@ -151,8 +151,7 @@
 .dark .voice-player > button { background: var(--bubble-out-bg); color: var(--bubble-out-text); border-color: var(--bubble-out-border); }
 .dark .app .rail-button:hover { background: var(--bg-elevated); }
 .dark .app .rail-logo span { color: var(--text-secondary); }
-.dark .inbox-page .conversation.selected,
-.dark .inbox-page .inbox-filters button[aria-pressed="true"] { background: var(--bg-active); color: var(--text-primary); border-color: var(--bubble-out-border); }
+.dark .inbox-page .conversation.selected { background: var(--bg-active); color: var(--text-primary); border-color: var(--bubble-out-border); }
 .dark .inbox-page .conversation:hover { background: var(--bg-elevated); }
 .dark .conversation.is-unread .conversation-title b,
 .dark .conversation.is-unread .preview,
@@ -194,13 +193,6 @@
 .dark .unread { background: var(--bubble-out-bg); color: var(--bubble-out-text); }
 .dark .list-heading h1 > span { background: var(--bg-elevated); color: var(--text-primary); }
 
-/* Keep all filters discoverable in the narrow desktop conversation column. */
-.inbox-page .inbox-filters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  overflow: visible;
-}
-.inbox-page .inbox-filters button { min-width: 0; }
 .inbox-page .reply-account > b { color: var(--ink); }
 .dark .inbox-page .reply-account > b { color: var(--text-primary); }
 
@@ -228,10 +220,6 @@
     min-width: 44px;
     padding: 8px;
   }
-  .inbox-page .inbox-filters button { min-height: 44px; }
-}
-@media (min-width: 360px) and (max-width: 767px) {
-  .inbox-page .inbox-filters { display: flex; flex-wrap: nowrap; }
 }
 
 .quick-reply-slots { display: flex; gap: 5px; flex: 1; min-width: 0; overflow-x: auto; }

@@ -963,9 +963,6 @@ audio {
   .account-card {
     padding: 17px;
   }
-  .composer-bottom > span {
-    display: none;
-  }
 }
 @media (max-width: 650px) {
   .topbar {

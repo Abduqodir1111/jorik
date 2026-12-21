@@ -836,12 +836,8 @@ export default function Orders({
                     onEdit={open}
                     onRefuse={refuseOrder}
                     onDelete={deleteOrder}
-                    onReschedule={(order, nextDate) =>
-                      void rescheduleOrder(order, nextDate)
-                    }
-                    onCourierRefuseDelete={(order) =>
-                      void courierRefuseDeleteOrder(order)
-                    }
+                    onReschedule={rescheduleOrder}
+                    onCourierRefuseDelete={courierRefuseDeleteOrder}
                     onOpenChat={onOpenChat}
                   />
                 ))}

@@ -363,36 +363,33 @@
   }
 }
 
-.orders-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; align-items:stretch; }
-.order-card { min-width:0; display:flex; flex-direction:column; gap:16px; padding:18px; border:1px solid var(--line); border-radius:16px; background:var(--surface); box-shadow:0 2px 8px #0f172a08; }
+.orders-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; align-items:stretch; }
+.order-card { min-width:0; display:flex; flex-direction:column; gap:7px; padding:11px 12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:0 2px 8px #0f172a08; }
 .order-card.order-paid { background:var(--surface); border-color:color-mix(in srgb,#22c55e 35%,var(--line)); }
 .order-card.order-refused { background:color-mix(in srgb,#ef4444 5%,var(--surface)); }
-.order-card-header { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+.order-card-header { display:flex; justify-content:space-between; align-items:center; gap:6px; }
 .order-card-client { min-width:0; flex:1; display:flex; align-items:flex-start; flex-wrap:wrap; gap:6px; }
-.order-card-client h3 { flex-basis:100%; margin:0; font-size:15px; font-weight:700; line-height:1.4; overflow-wrap:anywhere; }
+.order-card-client h3 { flex-basis:100%; margin:0; font-size:14px; font-weight:700; line-height:1.3; overflow-wrap:anywhere; }
 .order-card-client .store-badge { max-width:100%; overflow-wrap:anywhere; white-space:normal; }
 .order-card .order-actions { flex-shrink:0; gap:2px; }
-.order-card .order-actions button { min-width:30px; min-height:32px; padding:6px; border-radius:7px; color:var(--muted); }
+.order-card .order-actions button { min-width:34px; min-height:34px; padding:6px; border-radius:7px; color:var(--muted); }
 .order-card .order-actions button:hover { background:var(--hover); color:var(--ink); }
 .order-card .order-actions button:last-child:hover { color:#dc2626; background:#fee2e2; }
-.order-card-contact { display:flex; flex-direction:column; gap:10px; font-size:var(--font-body); }
+.order-card-contact { display:flex; flex-direction:column; gap:5px; font-size:13px; }
 .order-card-contact > a { display:inline-flex; align-items:center; gap:7px; color:var(--muted); text-decoration:none; font-variant-numeric:tabular-nums; }
 .order-card-contact > a:hover { color:var(--accent); }
 .order-card-type { display:inline-flex; align-items:center; gap:7px; font-weight:600; }
-.order-card-logistics p { margin:5px 0 0; color:var(--muted); line-height:1.6; overflow-wrap:anywhere; }
+.order-card-logistics p { margin:2px 0 0; color:var(--muted); line-height:1.35; overflow-wrap:anywhere; }
 .order-card-logistics small { display:flex; align-items:flex-start; gap:5px; margin-top:5px; color:var(--muted); overflow-wrap:anywhere; }
 .order-card-logistics svg { flex-shrink:0; }
-.order-card-items { min-width:0; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--hover); }
-.order-card-items > span { display:block; margin-bottom:8px; font-size:var(--font-caption); font-weight:700; letter-spacing:.05em; text-transform:none; color:var(--muted); }
-.order-card-items .order-items { margin:0; line-height:1.65; font-size:var(--font-body); }
-.order-card-footer { margin-top:auto; padding-top:12px; border-top:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
-.order-card-footer .order-money { white-space:normal; overflow-wrap:anywhere; font-size:17px; }
+.order-card-items { min-width:0; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:var(--hover); }
+.order-card-items .order-items { margin:0; line-height:1.38; font-size:13px; }
+.order-card-footer { margin-top:auto; padding-top:7px; border-top:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.order-card-footer .order-money { white-space:normal; overflow-wrap:anywhere; font-size:15px; }
 .order-card-footer .order-money small { font-size:var(--font-body); font-weight:400; color:var(--muted); }
 .order-card .order-tag { margin:0; }
 .order-tag.unpaid { color:var(--muted); background:var(--hover); border:1px solid var(--line); }
 @media(min-width:768px) { .orders-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media(min-width:1120px) { .orders-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-@media(min-width:1600px) { .orders-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 
 .export-description, .order-report-summary { margin:12px 18px; color:var(--muted); font-size:var(--font-body); line-height:1.6; }
 .order-report-summary b { color:var(--ink); }
@@ -636,112 +633,34 @@
   .order-card {
     padding: 12px 13px;
     gap: 8px;
-    border-radius: 12px;
-  }
-  .order-card-header {
-    gap: 6px;
-  }
-  .order-card-client h3 {
-    font-size: 14px;
-    line-height: 1.3;
   }
   .order-card .order-actions button {
     min-width: 26px;
     min-height: 26px;
     padding: 4px;
   }
-  .order-card-contact {
-    gap: 5px;
-    font-size: 13px;
-  }
-  .order-card-logistics p {
-    margin-top: 2px;
-    line-height: 1.35;
-  }
   .order-geo-link {
     width: 26px;
     height: 26px;
   }
-  .order-card-items {
-    padding: 7px 9px;
-    border-radius: 8px;
-  }
-  .order-card-items > span {
-    display: none;
-  }
-  .order-card-items .order-items {
-    font-size: 13px;
-    line-height: 1.4;
-  }
   .order-card-footer {
-    margin-top: auto;
     padding-top: 8px;
     gap: 6px;
-  }
-  .order-card-footer .order-money {
-    font-size: 15px;
   }
 }
 
 @media (max-width: 1023px) {
-  .orders-grid {
-    gap: 10px;
-  }
   .order-group {
     margin-bottom: 14px;
-  }
-  .order-card {
-    padding: 11px 12px;
-    gap: 7px;
-    border-radius: 12px;
-  }
-  .order-card-header {
-    gap: 6px;
-    align-items: center;
-  }
-  .order-card-client h3 {
-    font-size: 14px;
-    line-height: 1.3;
-  }
-  .order-card .order-actions button {
-    min-width: 34px;
-    min-height: 34px;
-    padding: 6px;
-  }
-  .order-card-contact {
-    gap: 5px;
-    font-size: 13px;
-  }
-  .order-card-logistics p {
-    margin-top: 2px;
-    line-height: 1.35;
   }
   .order-geo-link {
     width: 34px;
     height: 34px;
   }
-  .order-card-items {
-    padding: 7px 9px;
-    border-radius: 8px;
-  }
-  .order-card-items > span {
-    display: none;
-  }
-  .order-card-items .order-items {
-    font-size: 13px;
-    line-height: 1.38;
-  }
-  .order-card-footer {
-    padding-top: 7px;
-    gap: 8px;
-  }
   .order-card-footer > button {
     min-height: 34px;
     padding: 5px 10px;
     border-radius: 8px;
-  }
-  .order-card-footer .order-money {
-    font-size: 15px;
   }
   .order-card .order-tag {
     padding: 5px 8px;

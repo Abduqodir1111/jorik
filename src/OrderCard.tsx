@@ -218,7 +218,6 @@ export default memo(function OrderCard({
         </div>
       </div>
       <div className="order-card-items">
-        <span>Состав заказа</span>
         <p className="order-items">{order.items}</p>
       </div>
       <footer className="order-card-footer">
