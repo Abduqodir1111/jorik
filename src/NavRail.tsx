@@ -15,6 +15,7 @@ export default function NavRail({
   dark,
   toggleTheme,
   unreadCount,
+  onResetChat,
 }: {
   page: NavPage;
   setPage: (page: NavPage) => void;
@@ -23,15 +24,22 @@ export default function NavRail({
   dark: boolean;
   toggleTheme: () => void;
   unreadCount: number;
+  onResetChat: () => void;
 }) {
   return (
     <aside
       className="sidebar bg-slate-900 dark:bg-black text-slate-400"
       aria-label="Основная навигация"
     >
-      <div className="rail-logo" aria-label="Jorik" title="Jorik">
+      <button
+        type="button"
+        className="rail-logo"
+        aria-label="Закрыть чат"
+        title="Закрыть чат"
+        onClick={onResetChat}
+      >
         j<span aria-hidden="true">•</span>
-      </div>
+      </button>
       <button
         className={"rail-button " + (page === "inbox" ? "active" : "")}
         aria-label="Входящие"

@@ -4,7 +4,9 @@
 .app { height:100dvh; width:100%; overflow:hidden; font-size:var(--font-body); background:var(--canvas); --order-panel-width:390px; }
 .app > main { min-height:0; min-width:0; overflow:hidden; }
 .app .sidebar { width:64px; min-width:64px; padding:16px 8px 12px; gap:10px; border-right:1px solid #1e293b; background:#0f172a; }
-.rail-logo { display:flex; align-items:center; justify-content:center; width:40px; height:40px; min-height:40px; background:#2563eb; border-radius:12px; font-size:28px; letter-spacing:-2px; margin:0 0 18px; line-height:1; box-shadow:0 3px 8px #0002; }
+.rail-logo { display:flex; align-items:center; justify-content:center; width:40px; height:40px; min-height:40px; padding:0; border:0; background:#2563eb; border-radius:12px; font-size:28px; letter-spacing:-2px; margin:0 0 18px; line-height:1; box-shadow:0 3px 8px #0002; cursor:pointer; transition:transform .15s ease,filter .15s ease,box-shadow .15s ease; }
+.rail-logo:hover { filter:brightness(1.1); transform:scale(1.05); box-shadow:0 4px 12px #0003; }
+.rail-logo:active { transform:scale(0.96); }
 .rail-logo span { font-size:18px; color:#bfdbfe; }
 .rail-label { display:none; }
 .rail-button { width:44px; height:44px; border-radius:12px; }

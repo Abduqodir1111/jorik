@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import bigInt from "big-integer";
 import { Api } from "teleproto";
-import { yandexLocationUrl } from "../shared/location.js";
+import { yandexLocationUrl, orderYandexMapUrl } from "../shared/location.js";
 import LocationCard from "../src/LocationCard.js";
 import { richMedia } from "../server/telegram-rich-media.js";
 import { instagramAttachments } from "../server/instagram-media.js";
@@ -115,4 +115,44 @@ test("Telegram venue address and Instagram location address survive normalizatio
     ),
     /whatshere/,
   );
+});
+
+test("orderYandexMapUrl formats lon,lat for Yandex Maps, preserves Yandex links, extracts Google/2GIS coords, and falls back to text search", () => {
+  assert.equal(
+    orderYandexMapUrl("41.301756, 69.275101", "Чиланзар"),
+    "https://yandex.uz/maps/?pt=69.275101,41.301756&z=16&l=map",
+  );
+  assert.equal(
+    orderYandexMapUrl("https://yandex.uz/maps/-/CHaBc123", ""),
+    "https://yandex.uz/maps/-/CHaBc123",
+  );
+  assert.equal(
+    orderYandexMapUrl("https://yandex.com/maps/?pt=69.27,41.30&z=16", ""),
+    "https://yandex.com/maps/?pt=69.27,41.30&z=16",
+  );
+  assert.equal(
+    orderYandexMapUrl("https://maps.google.com/?q=41.301756,69.275101", ""),
+    "https://yandex.uz/maps/?pt=69.275101,41.301756&z=16&l=map",
+  );
+  assert.equal(
+    orderYandexMapUrl(
+      "https://www.google.com/maps/place/Test/@41.3111,69.2797,17z/data=!3m1!4b1",
+      "",
+    ),
+    "https://yandex.uz/maps/?pt=69.2797,41.3111&z=16&l=map",
+  );
+  assert.equal(
+    orderYandexMapUrl("https://2gis.uz/tashkent?m=69.275101%2C41.301756%2F16", ""),
+    "https://yandex.uz/maps/?pt=69.275101,41.301756&z=16&l=map",
+  );
+  assert.equal(
+    orderYandexMapUrl("https://maps.app.goo.gl/abc123", ""),
+    "https://maps.app.goo.gl/abc123",
+  );
+  assert.equal(
+    orderYandexMapUrl("", "Чиланзар, квартал 5, дом 12"),
+    "https://yandex.uz/maps/?text=" +
+      encodeURIComponent("Чиланзар, квартал 5, дом 12"),
+  );
+  assert.equal(orderYandexMapUrl("", ""), null);
 });

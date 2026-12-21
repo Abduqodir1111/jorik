@@ -40,7 +40,7 @@ export default function OrderPhone({
         aria-invalid={invalid}
         aria-describedby={invalid ? errorId : undefined}
         inputMode="tel"
-        autoComplete="tel-national"
+        autoComplete="new-password"
         placeholder="(90) 123-45-67"
         value={mask}
         onBlur={onBlur}

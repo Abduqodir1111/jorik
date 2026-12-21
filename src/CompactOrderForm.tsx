@@ -74,6 +74,7 @@ export default function CompactOrderForm({
   return (
     <form
       className="compact-order-form"
+      autoComplete="off"
       onSubmit={(e) => {
         e.preventDefault();
         setPhoneTouched(true);
@@ -137,6 +138,7 @@ export default function CompactOrderForm({
             <input
               required
               maxLength={160}
+              autoComplete="new-password"
               value={f.client}
               onChange={(e) => onChange({ client: e.target.value })}
               placeholder="Имя или никнейм"
@@ -322,6 +324,7 @@ export default function CompactOrderForm({
               Адрес
               <input
                 maxLength={2000}
+                autoComplete="new-password"
                 placeholder="Улица, дом, кв."
                 value={f.address}
                 onChange={(e) => onChange({ address: e.target.value })}
@@ -334,6 +337,9 @@ export default function CompactOrderForm({
               <input
                 id="order-coordinates"
                 maxLength={2000}
+                autoComplete="new-password"
+                autoCorrect="off"
+                spellCheck={false}
                 placeholder="Ссылка на карту или координаты"
                 value={f.coordinates}
                 onChange={(e) => {
@@ -379,6 +385,7 @@ export default function CompactOrderForm({
               id="order-amount"
               type="number"
               inputMode="decimal"
+              autoComplete="new-password"
               min="0.01"
               max="1000000000000"
               step="0.01"
@@ -407,6 +414,7 @@ export default function CompactOrderForm({
           required
           rows={2}
           maxLength={10000}
+          autoComplete="new-password"
           value={f.items}
           onChange={(e) => onChange({ items: e.target.value })}
           placeholder="Книги, переплёт, количество…"

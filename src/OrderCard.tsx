@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { Order } from "../shared/orders";
 import { formatUzPhone } from "../shared/order-form";
+import { orderYandexMapUrl } from "../shared/location";
 
 function orderSourceClass(source: string) {
   const s = source.trim().toLowerCase();
@@ -25,12 +26,6 @@ function orderSourceLabel(source: string) {
   if (s.includes("storebooks")) return "Storebooks";
   if (s.includes("mangastore")) return "Mangastore";
   return source.trim();
-}
-
-function coordinatesMapUrl(value: string) {
-  const trimmed = value.trim();
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return "https://maps.google.com/?q=" + encodeURIComponent(trimmed);
 }
 
 type Props = {
@@ -62,9 +57,9 @@ export default memo(function OrderCard({
       : order.deliveryType === "pickup"
         ? Package
         : Truck;
-  const addressText =
-    [order.district, order.address].filter(Boolean).join(", ") ||
-    "Адрес не указан";
+  const rawAddress = [order.district, order.address].filter(Boolean).join(", ");
+  const addressText = rawAddress || "Адрес не указан";
+  const mapUrl = orderYandexMapUrl(order.coordinates, rawAddress);
   const sourceClass = orderSourceClass(order.source);
   const storeLabel = orderSourceLabel(order.source);
   return (
@@ -137,14 +132,18 @@ export default memo(function OrderCard({
           {order.deliveryType === "delivery" && (
             <div className="order-address-line">
               <p>{addressText}</p>
-              {order.coordinates && (
+              {mapUrl && (
                 <a
                   className="order-geo-link"
-                  href={coordinatesMapUrl(order.coordinates)}
+                  href={mapUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title={`Открыть на карте: ${order.coordinates}`}
-                  aria-label="Открыть координаты на карте"
+                  title={
+                    order.coordinates
+                      ? `Открыть в Яндекс Картах: ${order.coordinates}`
+                      : `Найти адрес в Яндекс Картах: ${rawAddress}`
+                  }
+                  aria-label="Открыть в Яндекс Картах"
                 >
                   <MapPin size={16} aria-hidden="true" />
                 </a>

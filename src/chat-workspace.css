@@ -427,3 +427,120 @@
     padding-bottom: 4px;
   }
 }
+
+/* Compact inbox header: title + count + status dot on left, channel icon toggles on right, segmented status bar below. */
+.inbox-page .list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 12px 12px 10px;
+}
+.list-heading-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.list-heading-main h1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  min-width: 0;
+}
+.list-online-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  flex-shrink: 0;
+}
+.list-online-dot.is-online {
+  background: #10b981;
+}
+.channel-toggles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.channel-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--hover);
+  color: var(--muted);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.channel-toggle:active {
+  transform: scale(0.95);
+}
+.channel-toggle .platform-icon {
+  width: 18px;
+  height: 18px;
+}
+.channel-toggle.telegram[aria-pressed="true"] {
+  background: #229ed9;
+  border-color: #229ed9;
+  color: #fff;
+}
+.channel-toggle.instagram[aria-pressed="true"] {
+  background: #dd2a7b;
+  border-color: #dd2a7b;
+  color: #fff;
+}
+.inbox-status-segment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  margin: 0 12px 10px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--hover);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.inbox-status-segment button {
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: var(--font-small);
+  font-weight: 550;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.inbox-status-segment button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+.dark .inbox-status-segment button[aria-pressed="true"] {
+  background: #1e293b;
+  color: #f8fafc;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+@media (max-width: 767px) {
+  .channel-toggle {
+    width: 38px;
+    height: 38px;
+  }
+  .channel-toggle .platform-icon {
+    width: 19px;
+    height: 19px;
+  }
+  .inbox-status-segment button {
+    min-height: 38px;
+    font-size: var(--font-body);
+  }
+}

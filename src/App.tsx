@@ -1114,6 +1114,13 @@ export default function App() {
         dark={dark}
         toggleTheme={toggleTheme}
         unreadCount={conversations.reduce((n, c) => n + c.unread, 0)}
+        onResetChat={() => {
+          setArchiveOpen(false);
+          setPage("inbox");
+          setSelected(null);
+          setInfo(false);
+          setTemplatesOpen(false);
+        }}
       />
       <main>
         <header
@@ -1160,56 +1167,68 @@ export default function App() {
         >
           <section className="conversation-list bg-white dark:bg-slate-900 dark:text-slate-200">
             <div className="list-heading">
-              <h1>
-                Входящие <span>{filtered.length}</span>
-              </h1>
-              <span
-                role="status"
-                className={"list-online " + (online ? "is-online" : "")}
+              <div className="list-heading-main">
+                <h1>
+                  Входящие <span>{filtered.length}</span>
+                </h1>
+                <span
+                  role="status"
+                  className={"list-online-dot " + (online ? "is-online" : "")}
+                  title={online ? "Онлайн" : "Нет связи"}
+                  aria-label={online ? "Онлайн" : "Нет связи"}
+                />
+              </div>
+              <div
+                className="channel-toggles"
+                role="group"
+                aria-label="Фильтр канала"
               >
-                <i />
-                {online ? "Онлайн" : "Нет связи"}
-              </span>
+                <button
+                  type="button"
+                  className="channel-toggle telegram"
+                  aria-label="Фильтр: Telegram"
+                  title="Фильтр: Telegram"
+                  aria-pressed={filter === "telegram"}
+                  onClick={() =>
+                    setFilter((cur) => (cur === "telegram" ? "all" : "telegram"))
+                  }
+                >
+                  <PlatformIcon platform="telegram" />
+                </button>
+                <button
+                  type="button"
+                  className="channel-toggle instagram"
+                  aria-label="Фильтр: Instagram"
+                  title="Фильтр: Instagram"
+                  aria-pressed={filter === "instagram"}
+                  onClick={() =>
+                    setFilter((cur) =>
+                      cur === "instagram" ? "all" : "instagram",
+                    )
+                  }
+                >
+                  <PlatformIcon platform="instagram" />
+                </button>
+              </div>
             </div>
-            <div className="inbox-filters" aria-label="Быстрые фильтры">
+            <div
+              className="inbox-status-segment"
+              role="group"
+              aria-label="Фильтр статуса"
+            >
               <button
-                aria-pressed={filter === "all" && !unread}
-                onClick={() => {
-                  setFilter("all");
-                  setUnread(false);
-                }}
+                type="button"
+                aria-pressed={!unread}
+                onClick={() => setUnread(false)}
               >
                 Все
               </button>
               <button
-                className="waiting-filter"
+                type="button"
                 aria-pressed={unread}
-                onClick={() => {
-                  setFilter("all");
-                  setUnread(!unread);
-                }}
+                onClick={() => setUnread(true)}
               >
                 Ждут ответа
-              </button>
-              <button
-                className="telegram-filter"
-                aria-pressed={filter === "telegram" && !unread}
-                onClick={() => {
-                  setFilter("telegram");
-                  setUnread(false);
-                }}
-              >
-                Telegram
-              </button>
-              <button
-                className="instagram-filter"
-                aria-pressed={filter === "instagram" && !unread}
-                onClick={() => {
-                  setFilter("instagram");
-                  setUnread(false);
-                }}
-              >
-                Instagram
               </button>
             </div>
             <div className="search">
