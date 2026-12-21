@@ -56,6 +56,7 @@ export interface CourierSyncStatus {
   updatedRefused: number;
   updatedTotal: number;
   checkedSheets: number;
+  matchedRows: number;
   error: string | null;
 }
 export interface CourierSyncConfig {

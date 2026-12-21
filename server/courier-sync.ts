@@ -162,12 +162,31 @@ export function lastFourDays(now = new Date()): Array<{
   return list;
 }
 
+export function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + deltaDays, 12, 0, 0);
+  return localDate(dt);
+}
+
+export function extractSheetGidsFromHtml(html: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const match of html.matchAll(/name:\s*"([^"]+)"[^}]*gid:\s*"(\d+)"/g)) {
+    const name = match[1].trim();
+    const gid = match[2];
+    if (name && gid && !map.has(name)) {
+      map.set(name, gid);
+    }
+  }
+  return map;
+}
+
 const EMPTY_STATUS: CourierSyncStatus = {
   lastSyncAt: null,
   updatedPaid: 0,
   updatedRefused: 0,
   updatedTotal: 0,
   checkedSheets: 0,
+  matchedRows: 0,
   error: null,
 };
 
@@ -247,6 +266,7 @@ export class CourierSyncService {
     let updatedRefused = 0;
     let updatedCleared = 0;
     let checkedSheets = 0;
+    let matchedRows = 0;
     let lastError: string | null = null;
 
     type OrderRow = {
@@ -258,8 +278,38 @@ export class CourierSyncService {
       updated_at: string;
     };
 
+    // Resolve sheetName -> gid from /htmlview so we can use /export?format=csv&gid=...
+    // Unlike /gviz/tq, /export?format=csv never blanks out string cells (e.g. "941235426, 946969453")
+    // in columns that mostly contain numeric phone values.
+    let sheetGids = new Map<string, string>();
+    try {
+      const htmlUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/htmlview`;
+      const htmlRes = await this.fetcher(htmlUrl, {
+        redirect: "follow",
+        signal: AbortSignal.timeout(10000),
+        headers: { "User-Agent": "Jorik-CourierSync/1.0" },
+      });
+      if (htmlRes.ok) {
+        const html = await htmlRes.text();
+        sheetGids = extractSheetGidsFromHtml(html);
+      }
+    } catch {
+      // Fallback to gviz/tq per sheet below
+    }
+
+    type ParsedSheetEntry = {
+      isoDate: string;
+      phones: string[];
+      decision: CourierRowDecision;
+    };
+    const entries: ParsedSheetEntry[] = [];
+    const datesToQuery = new Set<string>();
+
     for (const { isoDate, sheetName } of days) {
-      const csvUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(sheetName)}`;
+      const gid = sheetGids.get(sheetName);
+      const csvUrl = gid
+        ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/export?format=csv&gid=${encodeURIComponent(gid)}`
+        : `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(sheetName)}`;
       let csvText: string;
       try {
         const res = await this.fetcher(csvUrl, {
@@ -298,89 +348,145 @@ export class CourierSyncService {
       if (!sheetDateMatchesI1(rows, isoDate)) continue;
 
       checkedSheets++;
-      const dataRows = rows.slice(3);
+      datesToQuery.add(isoDate);
+      datesToQuery.add(shiftIsoDate(isoDate, -1));
+      datesToQuery.add(shiftIsoDate(isoDate, 1));
 
+      for (const row of rows.slice(3)) {
+        const storeCell = row[0] ?? "";
+        if (!isOurStoreCell(storeCell)) continue;
+        matchedRows++;
+        const phones = extractLast9Phones(row[2] ?? "");
+        if (!phones.length) continue;
+        entries.push({
+          isoDate,
+          phones,
+          decision: classifyCourierStatus(row[7] ?? ""),
+        });
+      }
+    }
+
+    if (entries.length && datesToQuery.size) {
+      const dateList = [...datesToQuery];
+      const placeholders = dateList.map(() => "?").join(",");
       const dbOrders = this.db
-        .prepare("SELECT id,date,phone,data,refused,updated_at FROM orders WHERE date=?")
-        .all(isoDate) as OrderRow[];
-      if (!dbOrders.length) continue;
+        .prepare(
+          `SELECT id,date,phone,data,refused,updated_at FROM orders WHERE date IN (${placeholders})`,
+        )
+        .all(...dateList) as OrderRow[];
 
-      // Index orders by last 9 digits of primary & additional phone
-      const ordersByPhone = new Map<string, OrderRow[]>();
-      const addIndex = (phone: string | undefined, row: OrderRow) => {
+      // Index orders by date -> last-9-digits phone -> OrderRow[]
+      const ordersByDatePhone = new Map<string, Map<string, OrderRow[]>>();
+      const addIndex = (
+        orderDate: string,
+        phone: string | undefined,
+        row: OrderRow,
+      ) => {
         if (!phone) return;
         const digits = phone.replace(/\D/g, "");
         if (digits.length < 9) return;
         const key = digits.slice(-9);
-        const bucket = ordersByPhone.get(key) ?? [];
+        let byPhone = ordersByDatePhone.get(orderDate);
+        if (!byPhone) {
+          byPhone = new Map();
+          ordersByDatePhone.set(orderDate, byPhone);
+        }
+        const bucket = byPhone.get(key) ?? [];
         if (!bucket.includes(row)) bucket.push(row);
-        ordersByPhone.set(key, bucket);
+        byPhone.set(key, bucket);
       };
       for (const orderRow of dbOrders) {
-        addIndex(orderRow.phone, orderRow);
+        addIndex(orderRow.date, orderRow.phone, orderRow);
         try {
           const parsed = JSON.parse(orderRow.data) as Partial<Order>;
-          addIndex(parsed.additionalPhone, orderRow);
+          addIndex(orderRow.date, parsed.additionalPhone, orderRow);
         } catch {}
       }
 
       const matchedOrderIds = new Set<string>();
-      this.db.transaction(() => {
-        for (const row of dataRows) {
-          const storeCell = row[0] ?? "";
-          if (!isOurStoreCell(storeCell)) continue;
-          const phoneCell = row[2] ?? "";
-          const statusCell = row[7] ?? "";
-          const decision = classifyCourierStatus(statusCell);
+      const matchedEntryIndices = new Set<number>();
 
-          const phones = extractLast9Phones(phoneCell);
-          if (!phones.length) continue;
+      const applyDecision = (
+        orderRow: OrderRow,
+        decision: CourierRowDecision,
+      ) => {
+        const data = JSON.parse(orderRow.data) as Order;
+        const nextUpdatedAt = new Date(
+          Math.max(Date.now(), Date.parse(orderRow.updated_at) + 1),
+        ).toISOString();
 
-          const candidates = new Set<OrderRow>();
+        if (decision === "paid") {
+          if (!data.isPaid || data.courierRefused) {
+            data.isPaid = true;
+            if (data.courierRefused) delete data.courierRefused;
+            this.db
+              .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
+              .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
+            orderRow.data = JSON.stringify(data);
+            orderRow.updated_at = nextUpdatedAt;
+            updatedPaid++;
+          }
+        } else if (decision === "refused") {
+          if (!data.courierRefused && !orderRow.refused) {
+            data.courierRefused = true;
+            this.db
+              .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
+              .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
+            orderRow.data = JSON.stringify(data);
+            orderRow.updated_at = nextUpdatedAt;
+            updatedRefused++;
+          }
+        } else if (data.courierRefused) {
+          delete data.courierRefused;
+          this.db
+            .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
+            .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
+          orderRow.data = JSON.stringify(data);
+          orderRow.updated_at = nextUpdatedAt;
+          updatedCleared++;
+        }
+      };
+
+      const findCandidates = (dates: string[], phones: string[]) => {
+        const candidates = new Set<OrderRow>();
+        for (const d of dates) {
+          const byPhone = ordersByDatePhone.get(d);
+          if (!byPhone) continue;
           for (const p of phones) {
-            for (const o of ordersByPhone.get(p) ?? []) {
-              candidates.add(o);
+            for (const o of byPhone.get(p) ?? []) {
+              if (!matchedOrderIds.has(o.id)) candidates.add(o);
             }
           }
+        }
+        return candidates;
+      };
 
+      this.db.transaction(() => {
+        // Pass 1: exact date match priority
+        for (let i = 0; i < entries.length; i++) {
+          const entry = entries[i];
+          const candidates = findCandidates([entry.isoDate], entry.phones);
+          if (!candidates.size) continue;
+          matchedEntryIndices.add(i);
           for (const orderRow of candidates) {
-            if (matchedOrderIds.has(orderRow.id)) continue;
             matchedOrderIds.add(orderRow.id);
-            const data = JSON.parse(orderRow.data) as Order;
-            const nextUpdatedAt = new Date(
-              Math.max(Date.now(), Date.parse(orderRow.updated_at) + 1),
-            ).toISOString();
+            applyDecision(orderRow, entry.decision);
+          }
+        }
 
-            if (decision === "paid") {
-              if (!data.isPaid || data.courierRefused) {
-                data.isPaid = true;
-                if (data.courierRefused) delete data.courierRefused;
-                this.db
-                  .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
-                  .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
-                orderRow.data = JSON.stringify(data);
-                orderRow.updated_at = nextUpdatedAt;
-                updatedPaid++;
-              }
-            } else if (decision === "refused") {
-              if (!data.courierRefused && !orderRow.refused) {
-                data.courierRefused = true;
-                this.db
-                  .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
-                  .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
-                orderRow.data = JSON.stringify(data);
-                orderRow.updated_at = nextUpdatedAt;
-                updatedRefused++;
-              }
-            } else if (data.courierRefused) {
-              delete data.courierRefused;
-              this.db
-                .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
-                .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
-              orderRow.data = JSON.stringify(data);
-              orderRow.updated_at = nextUpdatedAt;
-              updatedCleared++;
-            }
+        // Pass 2: ±1 day tolerance for rows without an exact-date match
+        for (let i = 0; i < entries.length; i++) {
+          if (matchedEntryIndices.has(i)) continue;
+          const entry = entries[i];
+          const adjacentDates = [
+            shiftIsoDate(entry.isoDate, -1),
+            shiftIsoDate(entry.isoDate, 1),
+          ];
+          const candidates = findCandidates(adjacentDates, entry.phones);
+          if (!candidates.size) continue;
+          for (const orderRow of candidates) {
+            matchedOrderIds.add(orderRow.id);
+            applyDecision(orderRow, entry.decision);
           }
         }
       })();
@@ -393,6 +499,7 @@ export class CourierSyncService {
       updatedRefused,
       updatedTotal,
       checkedSheets,
+      matchedRows,
       error: checkedSheets === 0 && lastError ? lastError : null,
     };
     this.saveStatus(status);

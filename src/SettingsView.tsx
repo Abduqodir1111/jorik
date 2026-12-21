@@ -127,7 +127,7 @@ export default function SettingsView({
       setCourierMsg(
         res.status.error
           ? res.status.error
-          : `Готово: обновлено ${res.status.updatedTotal} (оплачено: ${res.status.updatedPaid}, отказов: ${res.status.updatedRefused})`,
+          : `Листов: ${res.status.checkedSheets} · Наших строк: ${res.status.matchedRows ?? 0} · Обновлено: ${res.status.updatedTotal} (оплачено: ${res.status.updatedPaid}, отказов: ${res.status.updatedRefused})`,
       );
     } catch (e) {
       setCourierMsg(
@@ -620,7 +620,9 @@ export default function SettingsView({
                   minute: "2-digit",
                 },
               )}{" "}
-              · обновлено: {courierConfig.status.updatedTotal}
+              {courierConfig.status.error
+                ? `· ошибка: ${courierConfig.status.error}`
+                : `· листов: ${courierConfig.status.checkedSheets} · наших строк: ${courierConfig.status.matchedRows ?? 0} · обновлено: ${courierConfig.status.updatedTotal}`}
             </small>
           )}
           {courierMsg && (

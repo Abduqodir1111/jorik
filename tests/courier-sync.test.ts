@@ -154,6 +154,10 @@ test("CourierSyncService verifies I1 date, skips stale months/rows 1-3, excludes
           return undefined;
         },
         all: (...args: unknown[]) => {
+          if (sql.includes("FROM orders WHERE date IN (")) {
+            const set = new Set(args.map(String));
+            return [...orders.values()].filter((o) => set.has(o.date));
+          }
           if (sql.includes("FROM orders WHERE date=?")) {
             return [...orders.values()].filter((o) => o.date === args[0]);
           }
@@ -297,5 +301,45 @@ test("CourierSyncService verifies I1 date, skips stale months/rows 1-3, excludes
   assert.equal(
     JSON.parse(orders.get("ord-was-refused-empty")!.data).courierRefused,
     undefined,
+  );
+  assert.equal(third.matchedRows, 3);
+
+  // ±1 day tolerance + htmlview gid resolution + multi-phone matching
+  putOrder("ord-adjacent-day", "2026-12-18", "+998941235426", {
+    additionalPhone: "+998946969453",
+    isPaid: false,
+  });
+  const htmlviewBody = `items.push({name: "19", pageUrl: "...", gid: "1524097147"});`;
+  const sheet19WithMultiPhone =
+    headerPrefix("19.12.2026") +
+    'Mangastore,Книга,"941235426, 946969453",290000,Район,Адрес,41.2,Карта ✅\uFE0F\n';
+  const gidService = new CourierSyncService(
+    db,
+    store,
+    (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/htmlview")) {
+        return new Response(htmlviewBody, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      if (url.includes("/export?format=csv&gid=1524097147")) {
+        return new Response(sheet19WithMultiPhone, {
+          status: 200,
+          headers: { "content-type": "text/csv; charset=utf-8" },
+        });
+      }
+      return new Response("Not found", { status: 404 });
+    }) as typeof fetch,
+    fixedNow,
+  );
+  const fourth = await gidService.syncNow();
+  assert.equal(fourth.checkedSheets, 1);
+  assert.equal(fourth.matchedRows, 1);
+  assert.equal(fourth.updatedPaid, 1);
+  assert.equal(
+    JSON.parse(orders.get("ord-adjacent-day")!.data).isPaid,
+    true,
   );
 });
