@@ -1,10 +1,13 @@
-import { X } from "lucide-react";
+import { Check, Mail, X } from "lucide-react";
 import Avatar from "./Avatar";
+import StoreBadge from "./StoreBadge";
 import type { Account, Conversation } from "../shared/types";
+
 export default function ContactInfoPanel({
   c,
   a,
   messageCount,
+  unreadMarked,
   onClose,
   onMarkUnread,
   onDelete,
@@ -12,6 +15,7 @@ export default function ContactInfoPanel({
   c: Conversation;
   a: Account;
   messageCount: number;
+  unreadMarked?: boolean;
   onClose: () => void;
   onMarkUnread: () => void;
   onDelete: () => void;
@@ -27,15 +31,23 @@ export default function ContactInfoPanel({
       </button>
       <Avatar name={c.name} conversationId={c.id} />
       <h2>{c.name}</h2>
-      <p>@{c.username}</p>
-      <dl>
-        <dt>Источник</dt>
-        <dd style={{ color: a.color }}>{a.name}</dd>
-        <dt>История</dt>
-        <dd>{messageCount} сообщений</dd>
-      </dl>
-      <button className="secondary" onClick={onMarkUnread}>
-        Отметить непрочитанным
+      {c.username && <p>@{c.username.replace(/^@/, "")}</p>}
+      <div className="info-panel-meta">
+        <StoreBadge name={a.name} color={a.color} />
+        <span aria-hidden="true">•</span>
+        <span>{messageCount} сообщений</span>
+      </div>
+      <button
+        type="button"
+        className={
+          "secondary info-unread-btn" + (unreadMarked ? " is-confirmed" : "")
+        }
+        onClick={onMarkUnread}
+      >
+        {unreadMarked ? <Check size={16} /> : <Mail size={16} />}
+        <span>
+          {unreadMarked ? "Отмечено непрочитанным" : "Отметить непрочитанным"}
+        </span>
       </button>
       <button
         type="button"

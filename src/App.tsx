@@ -908,7 +908,20 @@ export default function App() {
       setSending(false);
     }
   }
+  const [unreadMarkedId, setUnreadMarkedId] = useState<string | null>(null);
+  const unreadMarkedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (unreadMarkedTimer.current) clearTimeout(unreadMarkedTimer.current);
+    },
+    [],
+  );
   async function markUnread(id: string) {
+    setUnreadMarkedId(id);
+    if (unreadMarkedTimer.current) clearTimeout(unreadMarkedTimer.current);
+    unreadMarkedTimer.current = setTimeout(() => {
+      setUnreadMarkedId((current) => (current === id ? null : current));
+    }, 1400);
     await action(() =>
       api(`/conversations/${id}/read`, "POST", { unread: true }),
     );
@@ -1056,7 +1069,13 @@ export default function App() {
       />
       <main>
         <header
-          className={page === "orders" ? "topbar orders-topbar" : "topbar"}
+          className={
+            page === "orders"
+              ? "topbar orders-topbar"
+              : page === "settings"
+                ? "topbar settings-topbar"
+                : "topbar"
+          }
         >
           <div>
             <b>
@@ -1311,12 +1330,23 @@ export default function App() {
                     <option value="waiting">Ждёт</option>
                   </select>
                   <button
-                    className="icon mark-unread"
-                    title="Отметить непрочитанным"
+                    className={
+                      "icon mark-unread" +
+                      (unreadMarkedId === c.id ? " is-confirmed" : "")
+                    }
+                    title={
+                      unreadMarkedId === c.id
+                        ? "Отмечено непрочитанным"
+                        : "Отметить непрочитанным"
+                    }
                     aria-label="Отметить непрочитанным"
                     onClick={() => void markUnread(c.id)}
                   >
-                    <Mail size={20} />
+                    {unreadMarkedId === c.id ? (
+                      <Check size={20} />
+                    ) : (
+                      <Mail size={20} />
+                    )}
                   </button>
                   <span className="context-right">
                     {a.state === "connected"
@@ -1732,6 +1762,7 @@ export default function App() {
               c={c}
               a={a}
               messageCount={messages.length}
+              unreadMarked={unreadMarkedId === c.id}
               onClose={() => setInfo(false)}
               onMarkUnread={() => void markUnread(c.id)}
               onDelete={() =>

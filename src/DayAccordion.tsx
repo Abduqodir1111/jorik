@@ -3,6 +3,7 @@ import { pluralOrders } from "../shared/orders";
 import { ChevronDown } from "lucide-react";
 export default function DayAccordion({
   title,
+  mobileTitle,
   count,
   open,
   onToggle,
@@ -10,6 +11,7 @@ export default function DayAccordion({
   children,
 }: {
   title: string;
+  mobileTitle?: string;
   count: number;
   open: boolean;
   onToggle: () => void;
@@ -39,8 +41,10 @@ export default function DayAccordion({
           onClick={onToggle}
         >
           <ChevronDown size={18} className={open ? "is-open" : ""} />
-          <h2>{title}</h2>
-          <span>{pluralOrders(count)}</span>
+          <h2 className="day-title-desktop">{title}</h2>
+          <h2 className="day-title-mobile">{mobileTitle || title}</h2>
+          <span className="day-count-desktop">{pluralOrders(count)}</span>
+          <span className="day-count-mobile">· {count}</span>
         </button>
         <div className="day-actions">{actions}</div>
       </header>

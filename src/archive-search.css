@@ -256,9 +256,6 @@
     max-height: 100dvh;
     border-radius: 0;
   }
-  .sidebar .rail-button.theme-nav {
-    display: none;
-  }
   .archive-drawer-content header {
     padding: 16px;
   }
@@ -461,3 +458,246 @@
 .archive-filters label { flex: 1; min-width: 0; font-size: var(--font-small); }
 .archive-filters select { width: 100%; min-height: 36px; }
 .archive-breadcrumbs button + button::before { content: "/"; margin-right: 8px; color: var(--muted); }
+
+/* Stage 2: Compact archive search header & tappable rows (10-12 items on mobile). */
+.archive-drawer-content header {
+  padding: 10px 14px;
+  margin-bottom: 8px;
+}
+.archive-input {
+  padding: 7px 10px;
+  margin: 0 12px;
+}
+.archive-status {
+  padding: 4px 12px;
+  font-size: var(--font-small);
+}
+.archive-filters {
+  gap: 8px;
+  padding: 0 12px 6px;
+}
+.archive-filters label {
+  gap: 3px;
+  font-size: var(--font-caption);
+  color: var(--muted);
+}
+.archive-results {
+  padding: 0 0 16px;
+}
+.archive-results > .archive-hint,
+.archive-results > .archive-catalog,
+.archive-results > button {
+  margin: 8px 12px;
+}
+.archive-results > article {
+  margin: 8px 12px;
+}
+.archive-entry-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line, #e2e8f0);
+}
+.archive-entry-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line, #e2e8f0);
+  min-height: 46px;
+  background: var(--surface, #fff);
+}
+.archive-entry-open {
+  flex: 1;
+  min-width: 0;
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 10px;
+  padding: 10px 12px !important;
+  min-height: 46px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  text-align: left;
+}
+.archive-entry-open:active {
+  background: var(--hover, #f1f5f9) !important;
+}
+.archive-source-dot {
+  width: 4px;
+  height: 22px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+.archive-source-dot.storebooks {
+  background: #e11d48;
+}
+.archive-source-dot.mangastore {
+  background: #18181b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.dark .archive-source-dot.mangastore {
+  background: #0f172a;
+  box-shadow: 0 0 0 1.5px #e2e8f0;
+}
+.archive-entry-icon {
+  flex-shrink: 0;
+  color: var(--muted, #64748b);
+}
+.archive-entry-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.3;
+  color: var(--ink, #0f172a);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.archive-entry-chevron {
+  flex-shrink: 0;
+  color: var(--muted, #94a3b8);
+  opacity: 0.75;
+}
+.archive-entry-send {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  margin-right: 8px;
+  padding: 0 !important;
+  border-radius: 9px !important;
+}
+
+/* Stage 3: Folder modal corner actions & 2-col compact PDF tiles. */
+.archive-browser-header {
+  align-items: flex-start !important;
+}
+.archive-browser-heading {
+  flex: 1;
+  min-width: 0;
+}
+.archive-browser-corner-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.archive-corner-btn {
+  width: 38px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 !important;
+  border-radius: 10px !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+.archive-corner-btn[aria-disabled="true"] {
+  opacity: 0.45;
+  pointer-events: auto;
+}
+.archive-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+@media (max-width: 767px) {
+  .archive-drawer-content header {
+    padding: 10px 12px;
+  }
+  .archive-image-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+.archive-media-tile,
+.archive-pdf-tile {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 12px;
+  background: var(--hover, #f1f5f9);
+  overflow: hidden;
+  min-width: 0;
+}
+.archive-tile-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.archive-pdf-tile-body {
+  flex: 1;
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 8px 8px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  min-width: 0;
+  width: 100%;
+}
+.archive-pdf-badge {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 64px;
+  border-radius: 12px;
+  background: rgba(225, 29, 72, 0.1);
+  color: #e11d48;
+  gap: 2px;
+}
+.dark .archive-pdf-badge {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+}
+.archive-pdf-badge > span {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.archive-pdf-meta {
+  font-size: 11px !important;
+  color: var(--muted, #64748b);
+  text-align: center;
+}
+.archive-pdf-count-retry {
+  margin: 0 8px 6px;
+  padding: 4px 8px !important;
+  font-size: 11px !important;
+  min-height: 28px !important;
+}
+.archive-pdf-tile-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 6px;
+  border-top: 1px solid var(--line, #e2e8f0);
+  background: var(--surface, #fff);
+}
+.archive-pdf-tile-actions > button,
+.archive-pdf-tile-actions > a {
+  min-height: 34px !important;
+  padding: 4px 6px !important;
+  font-size: 12px !important;
+  gap: 4px !important;
+  min-width: 0;
+}
+.archive-pdf-tile-actions span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

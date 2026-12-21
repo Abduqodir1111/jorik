@@ -10,7 +10,8 @@ import {
   Moon,
   Save,
   Users,
-  ChevronDown,
+  ChevronRight,
+  Bell,
 } from "lucide-react";
 import { useOperator } from "./OperatorContext";
 import type { Mode } from "../shared/types";
@@ -62,6 +63,8 @@ export default function SettingsView({
     moveTemplate,
   } = useOperator();
   const [retrying, setRetrying] = useState(false);
+  const [expandedSlotId, setExpandedSlotId] = useState<string | null>(null);
+  const previousSlotCount = useRef(slots.length);
   const [name, setName] = useState(ownerName),
     [busy, setBusy] = useState(false),
     [result, setResult] = useState("");
@@ -71,6 +74,13 @@ export default function SettingsView({
     setName((current) => (current === previous ? ownerName : current));
     previousOwnerName.current = ownerName;
   }, [ownerName]);
+  useEffect(() => {
+    if (slots.length > previousSlotCount.current) {
+      const added = slots.at(-1);
+      if (added) setExpandedSlotId(added.id);
+    }
+    previousSlotCount.current = slots.length;
+  }, [slots]);
   async function resolveQuickReplies(keepLocal: boolean) {
     if (retrying) return;
     setRetrying(true);
@@ -103,28 +113,14 @@ export default function SettingsView({
       setBusy(false);
     }
   }
-  const saveButton = (label: string) => (
-    <button
-      type="submit"
-      className="primary settings-save"
-      disabled={busy || !name.trim()}
-    >
-      <Save size={15} />
-      {busy ? "Сохраняем…" : label}
-    </button>
-  );
   return (
     <div className="page-content settings-page redesigned-settings">
       <div className="settings-inner">
         <header className="settings-title">
-          <div>
-            <h1>Настройки</h1>
-            <p>
-              Управление диалогами, быстрыми ответами и рабочим пространством.
-            </p>
-          </div>
+          <h1>Настройки</h1>
         </header>
-        <section className="settings-card accounts-settings-card">
+
+        <section className="settings-card settings-row-card accounts-settings-card">
           <button
             type="button"
             className="settings-accounts-toggle"
@@ -132,115 +128,102 @@ export default function SettingsView({
             aria-controls="settings-account-connections"
             onClick={onToggleAccounts}
           >
-            <Users size={20} aria-hidden="true" />
+            <Users size={19} aria-hidden="true" />
             <span>Аккаунты и подключения</span>
-            <ChevronDown
+            <ChevronRight
               size={18}
+              className={
+                "settings-chevron" + (accountsExpanded ? " is-open" : "")
+              }
               aria-hidden="true"
-              style={{
-                transform: accountsExpanded ? "rotate(180deg)" : undefined,
-              }}
             />
           </button>
-          <p>
-            Управление подключениями Telegram и Instagram. Ответ отправляется
-            через аккаунт, в который написал клиент.
-          </p>
           {accountsExpanded && (
             <div id="settings-account-connections">{accountsContent}</div>
           )}
         </section>
-        <section className="settings-card">
-          <h2>Push-уведомления</h2>
-          <p>
-            Новые сообщения Telegram и Instagram, даже когда Jorik закрыт.
-            Настройка действует для этого устройства.
-          </p>
-          {push.hint ? (
-            <p>{push.hint}</p>
-          ) : (
+
+        <section className="settings-card preferences-card">
+          <header>
+            <h2>Уведомления и внешний вид</h2>
+          </header>
+
+          <div className="settings-pref-row">
+            <span className="settings-pref-label">
+              <Bell size={16} aria-hidden="true" />
+              Push-уведомления
+            </span>
+            {push.hint ? (
+              <small className="settings-push-hint">{push.hint}</small>
+            ) : (
+              <button
+                type="button"
+                className="settings-switch"
+                role="switch"
+                aria-label={
+                  push.enabled
+                    ? "Отключить push-уведомления"
+                    : "Включить push-уведомления"
+                }
+                aria-checked={push.enabled}
+                disabled={!push.ready || push.busy}
+                onClick={() =>
+                  void (push.enabled ? push.disable() : push.enable())
+                }
+              >
+                <span />
+              </button>
+            )}
+          </div>
+          {push.status && (
+            <small className="settings-inline-status" role="status">
+              {push.status}
+            </small>
+          )}
+          {!push.hint && !push.ready && push.status && (
             <button
               type="button"
-              className="primary"
-              disabled={!push.ready || push.busy}
-              onClick={() =>
-                void (push.enabled ? push.disable() : push.enable())
-              }
+              className="secondary settings-retry-btn"
+              onClick={push.retry}
             >
-              {push.busy
-                ? "Подождите…"
-                : push.enabled
-                  ? "Отключить push-уведомления"
-                  : "Включить push-уведомления"}
-            </button>
-          )}
-          {push.status && <p role="status">{push.status}</p>}
-          {!push.hint && !push.ready && push.status && (
-            <button type="button" onClick={push.retry}>
               Повторить подготовку уведомлений
             </button>
           )}
-        </section>
-        <section className="settings-card preferences-card">
-          <header>
-            <h2>Внешний вид и уведомления</h2>
-            <p>
-              Шрифт, тема и звук сохраняются на этом устройстве сразу после
-              изменения.
-            </p>
-          </header>
-          <div className="preferences-grid">
-            <div>
-              <span id="message-size-label">Размер текста сообщений</span>
-              <div
-                className="settings-segments"
-                role="group"
-                aria-labelledby="message-size-label"
+
+          <div className="settings-pref-row">
+            <span className="settings-pref-label">Звук уведомлений</span>
+            <div className="sound-controls-inline">
+              <button
+                type="button"
+                className="sound-preview-icon"
+                aria-label="Тест звука"
+                title="Тест звука"
+                onClick={() => sound.play(true)}
               >
-                {[14, 15, 18].map((size) => (
-                  <button
-                    type="button"
-                    key={size}
-                    aria-pressed={fontSize === size}
-                    onClick={() => setFontSize(size)}
-                  >
-                    {size} px
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <span>Звуковое уведомление</span>
-              <div className="sound-controls">
-                <button
-                  type="button"
-                  className="settings-switch"
-                  role="switch"
-                  aria-label="Звук новых сообщений"
-                  aria-checked={sound.enabled}
-                  onClick={() => sound.setEnabled(!sound.enabled)}
-                >
-                  <span />
-                </button>
-                <span>{sound.enabled ? "Включён" : "Отключён"}</span>
-                <button
-                  type="button"
-                  className="sound-preview"
-                  onClick={() => sound.play(true)}
-                >
-                  <Volume2 size={14} />
-                  Тест звука
-                </button>
-              </div>
-              <small>Мягкий двойной сигнал для Telegram и Instagram.</small>
-              {sound.status && <small role="status">{sound.status}</small>}
+                <Volume2 size={16} />
+              </button>
+              <button
+                type="button"
+                className="settings-switch"
+                role="switch"
+                aria-label="Звук новых сообщений"
+                aria-checked={sound.enabled}
+                onClick={() => sound.setEnabled(!sound.enabled)}
+              >
+                <span />
+              </button>
             </div>
           </div>
-          <div className="theme-row">
-            <div>
-              <span id="theme-label">Цветовое оформление</span>
-              <p>Выберите удобную тему для работы.</p>
-            </div>
+          {sound.status && (
+            <small className="settings-inline-status" role="status">
+              {sound.status}
+            </small>
+          )}
+
+          <div className="settings-pref-row settings-pref-segment-row">
+            <span id="theme-label" className="settings-pref-label">
+              Тема
+            </span>
             <div
               className="settings-segments"
               role="group"
@@ -268,80 +251,132 @@ export default function SettingsView({
               </button>
             </div>
           </div>
-        </section>
-        <section className="settings-card replies-card">
-          <header>
-            <div>
-              <h2>Быстрые ответы на панели</h2>
-              <p>
-                Кнопка вставляет текст. Ctrl + 1–9 сразу отправляет шаблон в
-                чат.
-              </p>
-            </div>
-            <span className="slot-count">
-              {slots.length} / {MAX_QUICK_REPLIES} шаблонов
+
+          <div className="settings-pref-row settings-pref-segment-row">
+            <span id="message-size-label" className="settings-pref-label">
+              Размер текста
             </span>
-          </header>
-          <div className="settings-slots">
-            {slots.map((slot, i) => (
-              <fieldset key={slot.id}>
-                <legend>Слот {i + 1}</legend>
-                <div className="template-order">
-                  <button
-                    type="button"
-                    aria-label={`Переместить шаблон ${i + 1} вверх`}
-                    disabled={i === 0}
-                    onClick={() => moveTemplate(slot.id, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Переместить шаблон ${i + 1} вниз`}
-                    disabled={i === slots.length - 1}
-                    onClick={() => moveTemplate(slot.id, 1)}
-                  >
-                    ↓
-                  </button>
-                </div>
-                {quickReplyHotkey(i) && <kbd>{quickReplyHotkey(i)}</kbd>}
+            <div
+              className="settings-segments"
+              role="group"
+              aria-labelledby="message-size-label"
+            >
+              {[14, 15, 18].map((size) => (
                 <button
                   type="button"
-                  className="template-delete"
-                  aria-label={`Удалить шаблон ${i + 1}`}
-                  onClick={() => removeTemplate(slot.id)}
+                  key={size}
+                  aria-pressed={fontSize === size}
+                  onClick={() => setFontSize(size)}
                 >
-                  <Trash2 size={16} />
+                  {size} px
                 </button>
-                <label>
-                  Название кнопки
-                  <input
-                    aria-label={`Название слота ${i + 1}`}
-                    maxLength={40}
-                    value={slot.title}
-                    placeholder="Например, Доставка"
-                    onChange={(e) => {
-                      setResult("");
-                      updateTemplate(slot.id, "title", e.target.value);
-                    }}
-                  />
-                </label>
-                <label>
-                  Текст шаблона
-                  <textarea
-                    aria-label={`Текст слота ${i + 1}`}
-                    rows={2}
-                    maxLength={4000}
-                    value={slot.text}
+              ))}
+            </div>
+          </div>
+        </section>
 
-                    onChange={(e) => {
-                      setResult("");
-                      updateTemplate(slot.id, "text", e.target.value);
-                    }}
-                  />
-                </label>
-              </fieldset>
-            ))}
+        <section className="settings-card replies-card">
+          <header>
+            <h2>Быстрые ответы</h2>
+            <span className="slot-count">
+              {slots.length} / {MAX_QUICK_REPLIES}
+            </span>
+          </header>
+          <div className="template-accordion-list">
+            {slots.map((slot, i) => {
+              const isOpen = expandedSlotId === slot.id;
+              const hotkey = quickReplyHotkey(i);
+              return (
+                <div
+                  key={slot.id}
+                  className={
+                    "template-accordion-item" + (isOpen ? " is-open" : "")
+                  }
+                >
+                  <button
+                    type="button"
+                    className="template-accordion-row"
+                    aria-expanded={isOpen}
+                    onClick={() =>
+                      setExpandedSlotId((cur) =>
+                        cur === slot.id ? null : slot.id,
+                      )
+                    }
+                  >
+                    <span className="template-row-num">{i + 1}</span>
+                    <span className="template-row-title">
+                      {slot.title.trim() || `Слот ${i + 1}`}
+                    </span>
+                    {hotkey && <kbd className="template-hotkey">{hotkey}</kbd>}
+                    <ChevronRight
+                      size={16}
+                      className={
+                        "settings-chevron" + (isOpen ? " is-open" : "")
+                      }
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="template-accordion-editor">
+                      <div className="template-editor-bar">
+                        <div className="template-order">
+                          <button
+                            type="button"
+                            aria-label={`Переместить шаблон ${i + 1} вверх`}
+                            disabled={i === 0}
+                            onClick={() => moveTemplate(slot.id, -1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Переместить шаблон ${i + 1} вниз`}
+                            disabled={i === slots.length - 1}
+                            onClick={() => moveTemplate(slot.id, 1)}
+                          >
+                            ↓
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          className="template-delete-inline"
+                          aria-label={`Удалить шаблон ${i + 1}`}
+                          onClick={() => removeTemplate(slot.id)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                      <label>
+                        Название кнопки
+                        <input
+                          aria-label={`Название слота ${i + 1}`}
+                          maxLength={40}
+                          value={slot.title}
+                          placeholder="Например, Доставка"
+                          onChange={(e) => {
+                            setResult("");
+                            updateTemplate(slot.id, "title", e.target.value);
+                          }}
+                        />
+                      </label>
+                      <label>
+                        Текст шаблона
+                        <textarea
+                          aria-label={`Текст слота ${i + 1}`}
+                          rows={2}
+                          maxLength={4000}
+                          value={slot.text}
+                          onChange={(e) => {
+                            setResult("");
+                            updateTemplate(slot.id, "text", e.target.value);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <button
             type="button"
@@ -351,12 +386,13 @@ export default function SettingsView({
           >
             <Plus size={16} /> Добавить шаблон
           </button>
-          <small role="status">
-            {saveStatus ||
-              "Быстрые ответы автоматически сохраняются на сервере."}
-          </small>
+          {saveStatus && (
+            <small className="settings-inline-status" role="status">
+              {saveStatus}
+            </small>
+          )}
           {templatesConflict && (
-            <div role="alert">
+            <div role="alert" className="template-conflict-box">
               <p>
                 Шаблоны изменены другим продавцом. Ваши правки сохранены в
                 форме.
@@ -400,6 +436,7 @@ export default function SettingsView({
               </button>
             )}
         </section>
+
         <section className="settings-card profile-card">
           <header>
             <h2>Профиль и синхронизация</h2>
@@ -410,67 +447,58 @@ export default function SettingsView({
               void save();
             }}
           >
-            <div>
-              <label htmlFor="owner-display-name">Отображаемое имя</label>
-              <div className="profile-name-row">
-                <input
-                  required
-                  maxLength={80}
-                  value={name}
-                  disabled={busy}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setResult("");
-                  }}
-                  id="owner-display-name"
-                  aria-label="Отображаемое имя"
-                  placeholder="Имя владельца или оператора"
-                />
-                {saveButton("Сохранить имя")}
-              </div>
+            <div className="profile-name-row">
+              <input
+                required
+                maxLength={80}
+                value={name}
+                disabled={busy}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setResult("");
+                }}
+                id="owner-display-name"
+                aria-label="Отображаемое имя"
+                placeholder="Имя владельца или оператора"
+              />
+              <button
+                type="submit"
+                className="primary settings-save"
+                disabled={busy || !name.trim()}
+                aria-label="Сохранить имя"
+                title="Сохранить имя"
+              >
+                <Save size={16} />
+                <span>{busy ? "…" : "Сохранить"}</span>
+              </button>
             </div>
           </form>
-          <p role="status">
-            {result && (
-              <>
-                {result === "Имя сохранено" && <Check size={15} />}
-                {result}
-              </>
-            )}
-          </p>
-          <div className="settings-server">
-            <div>
-              <strong>
-                <span
-                  className={online ? "server-dot" : "server-dot offline"}
-                />
-                {online
-                  ? "Соединение с Jorik активно"
-                  : "Нет соединения с Jorik"}
-              </strong>
-              <p>
-                История, заказы и черновики хранятся на сервере.
-                {mode === "demo" ? " Демонстрационный режим." : ""}
-              </p>
-            </div>
+          {result && (
+            <small className="settings-inline-status" role="status">
+              {result === "Имя сохранено" && <Check size={14} />}
+              {result}
+            </small>
+          )}
+          <div className="settings-server-compact">
+            <span className={online ? "server-dot" : "server-dot offline"} />
+            <span>
+              {online ? "Соединение активно" : "Нет соединения"}
+              {mode === "demo" ? " · Демо" : ""}
+            </span>
           </div>
         </section>
+
         <ConversationTrash />
+
         {onLogout && (
-          <section
-            className="settings-card settings-session-card"
-            aria-label="Выход из аккаунта"
+          <button
+            type="button"
+            className="settings-logout settings-logout-full"
+            onClick={onLogout}
           >
-            <p>Приём сообщений продолжится на сервере после выхода.</p>
-            <button
-              type="button"
-              className="settings-logout"
-              onClick={onLogout}
-            >
-              <LogOut size={16} aria-hidden="true" />
-              Выйти из системы
-            </button>
-          </section>
+            <LogOut size={16} aria-hidden="true" />
+            Выйти из системы
+          </button>
         )}
       </div>
     </div>

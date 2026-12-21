@@ -6,11 +6,11 @@ import {
   X,
   Folder,
   Video,
-  ExternalLink,
   Send,
   RefreshCw,
   Download,
   Loader,
+  ChevronRight,
 } from "lucide-react";
 import type { ArchiveEntry, ArchiveJob, ArchiveBook } from "../shared/archive";
 import "./archive-search.css";
@@ -413,65 +413,59 @@ export default function ArchiveSearch({
                 <Loader size={16} /> Ищем…
               </p>
             )}
-            {entries.map((e) => (
-              <article key={e.id}>
-                <div className="archive-entry-title">
-                  {e.type === "folder" ? (
-                    <Folder size={18} />
-                  ) : (
-                    <Video size={18} />
-                  )}
-                  <b>
-                    {e.type === "video"
+            {entries.length > 0 && (
+              <div className="archive-entry-list" role="list">
+                {entries.map((e) => {
+                  const sourceKey = e.source.toLowerCase();
+                  const label =
+                    e.type === "video"
                       ? e.name.replace(/\.(mp4|mov)$/i, "")
-                      : e.name}
-                  </b>
-                </div>
-                <span className={"archive-source " + e.source.toLowerCase()}>
-                  {e.source.toUpperCase()}
-                </span>
-                <div className="archive-actions">
-                  <button onClick={() => setPreview(e)}>
-                    {e.type === "folder" ? (
-                      <Folder size={14} />
-                    ) : (
-                      <Video size={14} />
-                    )}
-                    {e.type === "folder" ? "Открыть" : "Предпросмотр"}
-                  </button>
-                  <a
-                    aria-disabled={!status?.sharingConfigured}
-                    title={
-                      status?.sharingConfigured
-                        ? undefined
-                        : "Общий доступ не настроен"
-                    }
-                    onClick={(event) => {
-                      if (!status?.sharingConfigured) {
-                        event.preventDefault();
-                        setError("Общий доступ к архиву не настроен.");
-                      }
-                    }}
-                    href={"/archive-open.html?id=" + encodeURIComponent(e.id)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLink size={14} />
-                    Поделиться ссылкой
-                  </a>
-                  {e.type === "video" && (
-                    <button
-                      disabled={
-                        !conversationId || busy || sendingEntries.includes(e.id)
-                      }
-                      onClick={() => void send(e)}
+                      : e.name;
+                  return (
+                    <div
+                      key={e.id}
+                      role="listitem"
+                      className={"archive-entry-row " + sourceKey}
                     >
-                      <Send size={14} />В чат
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
+                      <button
+                        type="button"
+                        className="archive-entry-open"
+                        onClick={() => setPreview(e)}
+                      >
+                        <span
+                          className={"archive-source-dot " + sourceKey}
+                          aria-label={e.source}
+                          title={e.source.toUpperCase()}
+                        />
+                        {e.type === "folder" ? (
+                          <Folder size={17} className="archive-entry-icon" />
+                        ) : (
+                          <Video size={17} className="archive-entry-icon" />
+                        )}
+                        <span className="archive-entry-name">{label}</span>
+                        <ChevronRight
+                          size={16}
+                          className="archive-entry-chevron"
+                          aria-hidden="true"
+                        />
+                      </button>
+                      {e.type === "video" && conversationId && (
+                        <button
+                          type="button"
+                          className="archive-entry-send"
+                          title="Отправить видео в чат"
+                          aria-label={`Отправить ${label} в чат`}
+                          disabled={busy || sendingEntries.includes(e.id)}
+                          onClick={() => void send(e)}
+                        >
+                          <Send size={15} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {!loading && entries.length >= 15 && (
               <p className="archive-hint" role="status">
                 Показаны первые 15 результатов. Уточните название, чтобы найти

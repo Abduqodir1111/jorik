@@ -12,7 +12,19 @@ import {
 } from "lucide-react";
 import type { Order } from "../shared/orders";
 import { formatUzPhone } from "../shared/order-form";
-import StoreBadge from "./StoreBadge";
+
+function orderSourceClass(source: string) {
+  const s = source.trim().toLowerCase();
+  if (s.includes("storebooks")) return "order-source-storebooks";
+  if (s.includes("mangastore")) return "order-source-mangastore";
+  return "order-source-other";
+}
+
+function coordinatesMapUrl(value: string) {
+  const trimmed = value.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return "https://maps.google.com/?q=" + encodeURIComponent(trimmed);
+}
 
 type Props = {
   order: Order;
@@ -43,16 +55,19 @@ export default memo(function OrderCard({
       : order.deliveryType === "pickup"
         ? Package
         : Truck;
+  const addressText =
+    [order.district, order.address].filter(Boolean).join(", ") ||
+    "Адрес не указан";
   return (
     <article
       role="listitem"
-      className={`order-card ${order.refused ? "order-refused" : order.isPaid ? "order-paid" : ""}`}
+      className={`order-card ${orderSourceClass(order.source)} ${order.refused ? "order-refused" : order.isPaid ? "order-paid" : ""}`}
       aria-labelledby={`order-client-${order.id}`}
+      title={order.source}
     >
       <header className="order-card-header">
         <div className="order-card-client">
           <h3 id={`order-client-${order.id}`}>{order.client}</h3>
-          <StoreBadge name={order.source} />
           {order.refused && <span className="order-tag refused">Отказ</span>}
         </div>
         <div
@@ -102,18 +117,21 @@ export default memo(function OrderCard({
             {type}
           </span>
           {order.deliveryType === "delivery" && (
-            <>
-              <p>
-                {[order.district, order.address].filter(Boolean).join(", ") ||
-                  "Адрес не указан"}
-              </p>
+            <div className="order-address-line">
+              <p>{addressText}</p>
               {order.coordinates && (
-                <small>
-                  <MapPin size={13} aria-hidden="true" />
-                  {order.coordinates}
-                </small>
+                <a
+                  className="order-geo-link"
+                  href={coordinatesMapUrl(order.coordinates)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`Открыть на карте: ${order.coordinates}`}
+                  aria-label="Открыть координаты на карте"
+                >
+                  <MapPin size={16} aria-hidden="true" />
+                </a>
               )}
-            </>
+            </div>
           )}
         </div>
       </div>

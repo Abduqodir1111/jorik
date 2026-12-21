@@ -13,7 +13,7 @@ import { customerOrderHistory, nextDeliveryDate } from "../shared/order-form";
 import OrderCard from "./OrderCard";
 import { coalesceAsync } from "./refresh-queue";
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
-import { Plus, X, Download, Eye, SlidersHorizontal } from "lucide-react";
+import { Plus, X, Download, Eye, SlidersHorizontal, Filter } from "lucide-react";
 import { localDate, type Order, type OrderInput } from "../shared/orders";
 import type { Account, Conversation } from "../shared/types";
 import { exportToExcel, downloadDelivery } from "./orders-export";
@@ -67,6 +67,26 @@ function groupTitle(value: string) {
     })
   );
 }
+function compactGroupTitle(value: string) {
+  const d = new Date(value + "T12:00:00");
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const prefix =
+    value === localDate()
+      ? "Сегодня, "
+      : value === localDate(tomorrow)
+        ? "Завтра, "
+        : "";
+  return (
+    prefix +
+    d
+      .toLocaleDateString("ru-RU", {
+        day: "numeric",
+        month: "short",
+      })
+      .replace(/\.$/, "")
+  );
+}
 export default function Orders({
   visible,
   context,
@@ -110,6 +130,12 @@ export default function Orders({
     filter: DeliveryFilter;
   } | null>(null);
   const [advanced, setAdvanced] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const hasActiveFilters =
+    filters.source !== "ALL" ||
+    filters.type !== "all" ||
+    Boolean(filters.from) ||
+    Boolean(filters.to);
   const [exportDay, setExportDay] = useState<string | null>(null);
   const exportLock = useRef(false);
   const createAttempt = useRef<{ payload: string; key: string } | null>(null);
@@ -463,91 +489,112 @@ export default function Orders({
       {visible && (
         <section className="orders-page page-content">
           <header className="orders-heading">
-            <div>
-              <h1>
-                Заказы <small>{total}</small>
-              </h1>
-            </div>
+            <h1>
+              Заказы <small>{total}</small>
+            </h1>
             <div className="orders-heading-actions">
-              <button onClick={() => setAdvanced(true)}>
+              <button
+                type="button"
+                className="orders-export-btn"
+                title="Расширенный экспорт"
+                aria-label="Расширенный экспорт"
+                onClick={() => setAdvanced(true)}
+              >
                 <SlidersHorizontal size={16} />
-                Расширенный экспорт
+                <span>Расширенный экспорт</span>
               </button>
-              <button className="primary" onClick={() => open()}>
+              <button
+                type="button"
+                className={
+                  "orders-filter-toggle" +
+                  (filtersOpen ? " is-open" : "") +
+                  (hasActiveFilters ? " has-active" : "")
+                }
+                aria-expanded={filtersOpen}
+                aria-label="Фильтры заказов"
+                title="Фильтры"
+                onClick={() => setFiltersOpen((v) => !v)}
+              >
+                <Filter size={16} />
+                <span>Фильтры</span>
+              </button>
+              <button type="button" className="primary" onClick={() => open()}>
                 <Plus size={18} />
-                Заказ
+                <span>Заказ</span>
               </button>
             </div>
           </header>
           <form
-            className="order-filters"
+            className={"order-filters" + (filtersOpen ? " is-open" : "")}
             onSubmit={(e) => e.preventDefault()}
             aria-label="Фильтры заказов"
           >
-            <label>
-              Поиск
+            <div className="order-filter-search">
               <input
                 type="search"
+                aria-label="Поиск заказов"
                 value={filters.q}
-                placeholder="Клиент, телефон или книга"
+                placeholder="Поиск: клиент, телефон или книга"
                 onChange={(e) => {
                   setOffset(0);
                   setFilters({ ...filters, q: e.target.value });
                 }}
               />
-            </label>
-            <label>
-              Магазин
-              <select
-                value={filters.source}
-                onChange={(e) => {
-                  setOffset(0);
-                  setFilters({ ...filters, source: e.target.value });
-                }}
-              >
-                <option value="ALL">Все магазины</option>
-                <option>STOREBOOKS</option>
-                <option>MANGASTORE</option>
-              </select>
-            </label>
-            <label>
-              Получение
-              <select
-                value={filters.type}
-                onChange={(e) => {
-                  setOffset(0);
-                  setFilters({ ...filters, type: e.target.value });
-                }}
-              >
-                <option value="all">Все</option>
-                <option value="delivery">Доставка</option>
-                <option value="pickup">Самовывоз</option>
-                <option value="mail">Почта</option>
-              </select>
-            </label>
-            <label>
-              С
-              <input
-                type="date"
-                value={filters.from}
-                onChange={(e) => {
-                  setOffset(0);
-                  setFilters({ ...filters, from: e.target.value });
-                }}
-              />
-            </label>
-            <label>
-              По
-              <input
-                type="date"
-                value={filters.to}
-                min={filters.from || undefined}
-                onChange={(e) => {
-                  setOffset(0);
-                  setFilters({ ...filters, to: e.target.value });
-                }}
-              />
-            </label>
+            </div>
+            <div className="order-filters-extra">
+              <label>
+                <span>Магазин</span>
+                <select
+                  value={filters.source}
+                  onChange={(e) => {
+                    setOffset(0);
+                    setFilters({ ...filters, source: e.target.value });
+                  }}
+                >
+                  <option value="ALL">Все магазины</option>
+                  <option>STOREBOOKS</option>
+                  <option>MANGASTORE</option>
+                </select>
+              </label>
+              <label>
+                <span>Получение</span>
+                <select
+                  value={filters.type}
+                  onChange={(e) => {
+                    setOffset(0);
+                    setFilters({ ...filters, type: e.target.value });
+                  }}
+                >
+                  <option value="all">Все</option>
+                  <option value="delivery">Доставка</option>
+                  <option value="pickup">Самовывоз</option>
+                  <option value="mail">Почта</option>
+                </select>
+              </label>
+              <label>
+                <span>С</span>
+                <input
+                  type="date"
+                  value={filters.from}
+                  onChange={(e) => {
+                    setOffset(0);
+                    setFilters({ ...filters, from: e.target.value });
+                  }}
+                />
+              </label>
+              <label>
+                <span>По</span>
+                <input
+                  type="date"
+                  value={filters.to}
+                  min={filters.from || undefined}
+                  onChange={(e) => {
+                    setOffset(0);
+                    setFilters({ ...filters, to: e.target.value });
+                  }}
+                />
+              </label>
+            </div>
           </form>
           {error && !form && (
             <p role="alert" className="orders-error">
@@ -564,6 +611,7 @@ export default function Orders({
             <DayAccordion
               key={day}
               title={groupTitle(day)}
+              mobileTitle={compactGroupTitle(day)}
               count={items.length}
               open={dayOpen[day] ?? index < 3}
               onToggle={() =>
@@ -576,6 +624,7 @@ export default function Orders({
                 <>
                   <button
                     aria-label={`Предпросмотр доставок ${day}`}
+                    title="Предпросмотр"
                     disabled={!sheet.rows.length}
                     onClick={() =>
                       void request<Order[]>(
@@ -601,15 +650,16 @@ export default function Orders({
                     }
                   >
                     <Eye size={16} />
-                    Предпросмотр
+                    <span>Предпросмотр</span>
                   </button>
                   <button
                     aria-label={`Скачать Excel для курьера ${day}`}
+                    title="Скачать Excel"
                     disabled={!sheet.rows.length || exportDay !== null}
                     onClick={() => void exportDayFile(day)}
                   >
                     <Download size={16} />
-                    {exportDay === day ? "Подготовка…" : "Excel"}
+                    <span>{exportDay === day ? "…" : "Excel"}</span>
                   </button>
                 </>
               }

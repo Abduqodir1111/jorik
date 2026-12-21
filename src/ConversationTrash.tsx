@@ -1,7 +1,7 @@
 import { apiRequest } from "./api";
 import { useModalFocus } from "./use-modal-focus";
 import { useEffect, useRef, useState } from "react";
-import { Trash2, X, RotateCcw } from "lucide-react";
+import { Trash2, X, RotateCcw, ChevronRight } from "lucide-react";
 import type { Conversation } from "../shared/types";
 import "./conversation-trash.css";
 
@@ -243,15 +243,15 @@ export default function ConversationTrash() {
     }
   }
   return (
-    <section className="settings-card">
-      <h2>Удалённые диалоги</h2>
-      <p>Восстановление диалогов, удалённых только из списка Jorik.</p>
+    <section className="settings-card settings-row-card">
       <button
         type="button"
-        className="secondary conversation-trash-open"
+        className="settings-accounts-toggle conversation-trash-row"
         onClick={() => setOpen(true)}
       >
-        <Trash2 size={16} /> Открыть список
+        <Trash2 size={19} aria-hidden="true" />
+        <span>Удалённые диалоги</span>
+        <ChevronRight size={18} className="settings-chevron" aria-hidden="true" />
       </button>
       {open && (
         <dialog

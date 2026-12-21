@@ -160,8 +160,8 @@
   .rail-label { display:block; font-size:var(--font-caption); line-height:1; }
   .sidebar .rail-button svg { width:20px; height:20px; }
   .sidebar .rail-button.active { color:#60a5fa; }
-  .sidebar .rail-bottom > button[aria-label="Настройки"] { order:5; }
-  .sidebar .rail-bottom > button[aria-label="Тёмная тема"],.sidebar .rail-bottom > button[aria-label="Светлая тема"] { order:4; }
+  .sidebar .rail-button.theme-nav { display:none; }
+  .sidebar .rail-bottom > button[aria-label="Настройки"] { order:4; }
   .rail-count { top:0; right:calc(50% - 23px); min-width:14px; height:14px; font-size:var(--font-caption); }
   .app > main { flex:1; width:100%; height:calc(100dvh - var(--mobile-nav-height)); }
   .app .topbar { height:36px; min-height:36px; padding:0 14px; }

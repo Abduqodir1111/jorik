@@ -248,3 +248,78 @@
   background: var(--surface); color: var(--accent); border: 1px solid var(--line);
   border-radius: 50%; box-shadow: 0 2px 8px #0002;
 }
+
+/* Stage 5: Contact info panel compact meta & mark-unread feedback + mobile composer polish. */
+.info-panel > .avatar {
+  margin: 10px 0 12px;
+}
+.info-panel p {
+  margin: 4px 0 12px;
+}
+.info-panel-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--font-small);
+  color: var(--muted);
+  margin: 4px 0 14px;
+}
+.info-panel .secondary {
+  margin-top: 10px;
+}
+.info-unread-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: transform 0.12s ease, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.info-unread-btn:active,
+.inbox-page .chat-context .mark-unread:active {
+  transform: scale(0.95);
+}
+.info-unread-btn.is-confirmed {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+.dark .info-unread-btn.is-confirmed {
+  background: #3b82f6;
+  border-color: #3b82f6;
+  color: #fff;
+}
+.inbox-page .chat-context .mark-unread {
+  border-radius: 8px;
+  transition: transform 0.12s ease, background-color 0.2s ease, color 0.2s ease;
+}
+.inbox-page .chat-context .mark-unread.is-confirmed {
+  background: rgba(37, 99, 235, 0.14);
+  color: var(--accent);
+}
+@media (max-width: 768px) {
+  .inbox-page .composer {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+  }
+  .inbox-page .attachment-note {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    border-radius: 10px;
+  }
+  .inbox-page .attachment-note svg {
+    width: 23px;
+    height: 23px;
+  }
+  .inbox-page .composer .emoji-toggle {
+    display: none;
+  }
+}

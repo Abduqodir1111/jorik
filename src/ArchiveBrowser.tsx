@@ -5,10 +5,12 @@ import {
   ArrowLeft,
   Download,
   ExternalLink,
+  Eye,
   Folder,
   FileText,
   Loader,
   Send,
+  Share2,
   Video,
   X,
 } from "lucide-react";
@@ -205,19 +207,53 @@ export default function ArchiveBrowser({
       }}
     >
       <div className="archive-browser-card">
-        <header>
-          <div>
+        <header className="archive-browser-header">
+          <div className="archive-browser-heading">
             <small>{entry.source.toUpperCase()}</small>
             <h2 id="archive-browser-title">
               {preview ? preview.name : "Содержимое папки: " + entry.name}
             </h2>
           </div>
-          <button aria-label="Закрыть просмотр архива" onClick={onClose}>
-            <X size={20} />
-          </button>
+          <div className="archive-browser-corner-actions">
+            <button
+              type="button"
+              className="archive-corner-btn"
+              aria-label="Закрыть просмотр архива"
+              title="Закрыть"
+              onClick={onClose}
+            >
+              <X size={20} />
+            </button>
+            <a
+              className="archive-corner-btn"
+              aria-label={
+                sharingConfigured
+                  ? folder
+                    ? "Поделиться исходной папкой"
+                    : "Поделиться ссылкой"
+                  : "Общий доступ не настроен"
+              }
+              title={
+                sharingConfigured
+                  ? folder
+                    ? "Поделиться исходной папкой"
+                    : "Поделиться ссылкой"
+                  : "Общий доступ не настроен"
+              }
+              aria-disabled={!sharingConfigured}
+              onClick={(event) => {
+                if (!sharingConfigured) event.preventDefault();
+              }}
+              href={"/archive-open.html?id=" + encodeURIComponent(entry.id)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Share2 size={18} />
+            </a>
+          </div>
         </header>
-        <div className="archive-browser-toolbar">
-          {entry.type === "folder" && (media || folder) && (
+        {entry.type === "folder" && (media || folder) && (
+          <div className="archive-browser-toolbar">
             <button
               onClick={() =>
                 media
@@ -228,24 +264,8 @@ export default function ArchiveBrowser({
               <ArrowLeft size={16} />
               Назад
             </button>
-          )}
-          <a
-            aria-disabled={!sharingConfigured}
-            onClick={(event) => {
-              if (!sharingConfigured) event.preventDefault();
-            }}
-            href={"/archive-open.html?id=" + encodeURIComponent(entry.id)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <ExternalLink size={15} />
-            {sharingConfigured
-              ? folder
-                ? "Поделиться исходной папкой"
-                : "Поделиться ссылкой"
-              : "Общий доступ не настроен"}
-          </a>
-        </div>
+          </div>
+        )}
         <div className="archive-browser-scroll">
           {preview ? (
             <>
@@ -333,26 +353,31 @@ export default function ArchiveBrowser({
             </>
           ) : (
             <>
-              <nav className="archive-breadcrumbs" aria-label="Путь в архиве">
-                <button disabled={!folder} onClick={() => navigate("")}>
-                  {entry.name}
-                </button>
-                {folder
-                  .split("/")
-                  .filter(Boolean)
-                  .map((part, n, parts) => (
-                    <button
-                      disabled={n === parts.length - 1}
-                      aria-current={
-                        n === parts.length - 1 ? "location" : undefined
-                      }
-                      key={n}
-                      onClick={() => navigate(parts.slice(0, n + 1).join("/"))}
-                    >
-                      {part}
-                    </button>
-                  ))}
-              </nav>
+              {folder && (
+                <nav
+                  className="archive-breadcrumbs"
+                  aria-label="Путь в архиве"
+                >
+                  <button onClick={() => navigate("")}>{entry.name}</button>
+                  {folder
+                    .split("/")
+                    .filter(Boolean)
+                    .map((part, n, parts) => (
+                      <button
+                        disabled={n === parts.length - 1}
+                        aria-current={
+                          n === parts.length - 1 ? "location" : undefined
+                        }
+                        key={n}
+                        onClick={() =>
+                          navigate(parts.slice(0, n + 1).join("/"))
+                        }
+                      >
+                        {part}
+                      </button>
+                    ))}
+                </nav>
+              )}
               {error && (
                 <p role="alert" className="archive-browser-error">
                   {error}{" "}
@@ -388,6 +413,7 @@ export default function ArchiveBrowser({
                       .map((e) => (
                         <button
                           key={e.relativePath}
+                          className="archive-media-tile"
                           onClick={() => {
                             setMedia(e);
                             setMediaError(false);
@@ -396,58 +422,103 @@ export default function ArchiveBrowser({
                           <ArchiveThumbnail
                             src={url("thumb", entry.id, e.relativePath)}
                           />
-                          <span>{e.name}</span>
+                          <span className="archive-tile-name">{e.name}</span>
                         </button>
+                      ))}
+                    {contents.items
+                      .filter((e) => e.ext === ".pdf")
+                      .map((e) => (
+                        <article
+                          key={e.relativePath}
+                          className="archive-pdf-tile"
+                          data-pdf-file={e.relativePath}
+                        >
+                          <button
+                            type="button"
+                            className="archive-pdf-tile-body"
+                            onClick={() => {
+                              setMedia(e);
+                              setMediaError(false);
+                            }}
+                          >
+                            <span
+                              className="archive-pdf-badge"
+                              aria-hidden="true"
+                            >
+                              <FileText size={28} />
+                              <span>PDF</span>
+                            </span>
+                            <span className="archive-tile-name">{e.name}</span>
+                            <small className="archive-pdf-meta">
+                              {size(e.sizeBytes)}
+                              {pdfPages[e.relativePath]?.pages
+                                ? " · " +
+                                  pdfPagesLabel(pdfPages[e.relativePath].pages!)
+                                : pdfPages[e.relativePath]
+                                  ? ""
+                                  : " · …"}
+                            </small>
+                          </button>
+                          {pdfPages[e.relativePath]?.error && (
+                            <button
+                              type="button"
+                              className="archive-pdf-count-retry"
+                              title={pdfPages[e.relativePath].error}
+                              onClick={() => retryPages(e.relativePath)}
+                            >
+                              Повторить
+                            </button>
+                          )}
+                          <div className="archive-pdf-tile-actions">
+                            <button
+                              type="button"
+                              aria-label={`Предпросмотр ${e.name}`}
+                              title="Предпросмотр"
+                              onClick={() => {
+                                setMedia(e);
+                                setMediaError(false);
+                              }}
+                            >
+                              <Eye size={16} />
+                              <span>Открыть</span>
+                            </button>
+                            <a
+                              href={url("file", entry.id, e.relativePath, true)}
+                              aria-label={`Скачать ${e.name}`}
+                              title="Скачать"
+                            >
+                              <Download size={16} />
+                              <span>Скачать</span>
+                            </a>
+                          </div>
+                        </article>
                       ))}
                   </div>
                   <div className="archive-file-list">
                     {contents.items
-                      .filter((e) => e.type !== "image" && e.type !== "folder")
+                      .filter(
+                        (e) =>
+                          e.type !== "image" &&
+                          e.type !== "folder" &&
+                          e.ext !== ".pdf",
+                      )
                       .map((e) => (
-                        <article
-                          key={e.relativePath}
-                          data-pdf-file={
-                            e.ext === ".pdf" ? e.relativePath : undefined
-                          }
-                        >
+                        <article key={e.relativePath}>
                           <div>
                             <b>{e.name}</b>
                             <small>
                               {size(e.sizeBytes)} · {e.ext || "файл"}
-                              {e.ext === ".pdf" &&
-                                (pdfPages[e.relativePath]?.pages
-                                  ? " · " +
-                                    pdfPagesLabel(
-                                      pdfPages[e.relativePath].pages!,
-                                    )
-                                  : pdfPages[e.relativePath]
-                                    ? " · Число страниц недоступно"
-                                    : " · Страниц: …")}
                             </small>
-                            {e.ext === ".pdf" &&
-                              pdfPages[e.relativePath]?.error && (
-                                <button
-                                  className="archive-pdf-count-retry"
-                                  title={pdfPages[e.relativePath].error}
-                                  onClick={() => retryPages(e.relativePath)}
-                                >
-                                  Повторить подсчёт страниц
-                                </button>
-                              )}
                           </div>
                           <div className="archive-browser-toolbar">
-                            {(e.type === "video" || e.ext === ".pdf") && (
+                            {e.type === "video" && (
                               <button
                                 onClick={() => {
                                   setMedia(e);
                                   setMediaError(false);
                                 }}
                               >
-                                {e.ext === ".pdf" ? (
-                                  <FileText size={15} />
-                                ) : (
-                                  <Video size={15} />
-                                )}
+                                <Video size={15} />
                                 Предпросмотр
                               </button>
                             )}

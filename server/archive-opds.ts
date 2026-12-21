@@ -5,6 +5,17 @@ import { Readable, Transform } from "node:stream";
 import type { ArchiveBook } from "../shared/archive.js";
 import { normalizeArchiveQuery } from "../shared/archive-query.js";
 const downloadPath = /^\/b\/\d+\/(fb2|epub|mobi|pdf|djvu)(?:\/opds)?$/;
+const OPDS_USER_AGENT =
+  "Mozilla/5.0 (compatible; Jorik-OPDS/1.0; +https://inbox.storebooks.uz)";
+const FLIBUSTA_HOSTS = new Set([
+  "flibusta.is",
+  "www.flibusta.is",
+  "static.flibusta.is",
+  "flibusta.site",
+  "www.flibusta.site",
+  "flibusta.lib",
+  "www.flibusta.lib",
+]);
 const unavailable = (message: string, retryable = false) =>
   Object.assign(new Error(message), { statusCode: 502, retryable });
 function aborted<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -32,10 +43,25 @@ export class ArchiveOPDS {
       now?: () => number;
       headerTimeoutMs?: number;
       idleTimeoutMs?: number;
+      mirrors?: string[];
     } = {},
   ) {}
-  private async request(route: string, signal?: AbortSignal) {
-    const base = new URL(this.base);
+  private candidateBases(): string[] {
+    if (this.options.mirrors?.length)
+      return [this.base, ...this.options.mirrors.filter((m) => m !== this.base)];
+    try {
+      const u = new URL(this.base);
+      if (u.hostname === "flibusta.is")
+        return [this.base, "https://flibusta.site"];
+    } catch {}
+    return [this.base];
+  }
+  private async request(
+    route: string,
+    signal?: AbortSignal,
+    baseOverride?: string,
+  ) {
+    const base = new URL(baseOverride || this.base);
     if (
       base.protocol !== "https:" ||
       base.username ||
@@ -50,8 +76,9 @@ export class ArchiveOPDS {
     for (let hop = 0; hop < 4; hop++) {
       const allowedHost =
         target.hostname === base.hostname ||
-        (base.hostname === "flibusta.is" &&
-          target.hostname === "static.flibusta.is");
+        target.hostname === "www." + base.hostname ||
+        (FLIBUSTA_HOSTS.has(base.hostname) &&
+          FLIBUSTA_HOSTS.has(target.hostname));
       if (
         !allowedHost ||
         target.protocol !== "https:" ||
@@ -65,7 +92,7 @@ export class ArchiveOPDS {
       const headerTimer = controller
         ? setTimeout(
             () => controller.abort(new DOMException("Timeout", "TimeoutError")),
-            this.options.headerTimeoutMs ?? 20000,
+            this.options.headerTimeoutMs ?? 15000,
           )
         : undefined;
       let response: Response;
@@ -87,13 +114,29 @@ export class ArchiveOPDS {
           signal: requestSignal,
           redirect: "manual",
           headers: {
+            "User-Agent": OPDS_USER_AGENT,
+            "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.5",
             Accept: route.startsWith("/opds/")
-              ? "application/atom+xml"
-              : "application/octet-stream",
+              ? "application/atom+xml, application/xml;q=0.9, */*;q=0.8"
+              : "application/octet-stream, */*;q=0.8",
           },
         });
       } catch (error) {
         if ((error as { statusCode?: number }).statusCode) throw error;
+        const err = error as Error & {
+          code?: string;
+          cause?: { code?: string; message?: string };
+        };
+        console.warn(
+          "OPDS request failed",
+          JSON.stringify({
+            host: target.hostname,
+            route: route.split("?")[0],
+            aborted: requestSignal.aborted,
+            code: err?.cause?.code || err?.code || err?.name || "unknown",
+            message: (err?.cause?.message || err?.message || "").slice(0, 200),
+          }),
+        );
         throw unavailable(
           requestSignal.aborted
             ? "Флибуста не ответила вовремя. Повторите запрос."
@@ -106,13 +149,20 @@ export class ArchiveOPDS {
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         const location = response.headers.get("location");
         await response.body?.cancel();
-        if (!location || route.startsWith("/opds/"))
-          throw new Error("Недопустимое перенаправление каталога");
+        if (!location) throw new Error("Недопустимое перенаправление каталога");
         target = new URL(location, target);
         continue;
       }
       if (!response.ok || !response.body) {
         await response.body?.cancel();
+        console.warn(
+          "OPDS HTTP error",
+          JSON.stringify({
+            host: target.hostname,
+            route: route.split("?")[0],
+            status: response.status,
+          }),
+        );
         throw unavailable(
           response.status === 429
             ? "Флибуста ограничила запросы. Повторите чуть позже."
@@ -161,24 +211,28 @@ export class ArchiveOPDS {
     if (this.activeSearches >= 2)
       throw unavailable("Каталог занят. Повторите поиск чуть позже.");
     this.activeSearches++;
+    const bases = this.candidateBases();
+    const totalAttempts = Math.max(2, bases.length);
     const deadline = Date.now() + (this.options.searchTimeoutMs ?? 25000);
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < totalAttempts; attempt++) {
+        const activeBase = bases[Math.min(attempt, bases.length - 1)];
         const controller = new AbortController();
         const remaining = deadline - Date.now();
         if (remaining <= 0)
           throw unavailable("Флибуста не ответила вовремя. Повторите поиск.");
         const timer = setTimeout(
           () => controller.abort(new DOMException("Timeout", "TimeoutError")),
-          Math.min(remaining, this.options.attemptTimeoutMs ?? 15000),
+          Math.min(remaining, this.options.attemptTimeoutMs ?? 12000),
         );
         try {
-          return await this.searchOnce(query, controller.signal);
+          return await this.searchOnce(query, controller.signal, activeBase);
         } catch (error) {
-          if (attempt && controller.signal.aborted)
+          const isLast = attempt === totalAttempts - 1;
+          if (isLast && controller.signal.aborted)
             throw unavailable("Флибуста не ответила вовремя. Повторите поиск.");
           if (
-            attempt ||
+            isLast ||
             (!controller.signal.aborted &&
               !(error as { retryable?: boolean }).retryable)
           )
@@ -203,10 +257,12 @@ export class ArchiveOPDS {
   private async searchOnce(
     query: string,
     signal: AbortSignal,
+    activeBase = this.base,
   ): Promise<ArchiveBook[]> {
     const response = await this.request(
       "/opds/search?searchType=books&searchTerm=" + encodeURIComponent(query),
       signal,
+      activeBase,
     );
     const reader = response.body!.getReader();
     let size = 0;
@@ -248,8 +304,13 @@ export class ArchiveOPDS {
       )
         return null;
       try {
-        const u = new URL(l.href, this.base);
-        if (u.origin !== new URL(this.base).origin || u.search || u.hash)
+        const u = new URL(l.href, activeBase);
+        if (
+          (u.origin !== new URL(activeBase).origin &&
+            u.origin !== new URL(this.base).origin) ||
+          u.search ||
+          u.hash
+        )
           return null;
         const match = u.pathname.match(downloadPath);
         return match ? { ext: match[1], downloadPath: u.pathname } : null;
