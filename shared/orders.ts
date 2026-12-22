@@ -35,10 +35,14 @@ export interface OrderInput {
   isPaid: boolean;
   items: string;
 }
+export type DeliveryStatus = "delivered" | "in_transit" | null;
+export type CourierPaymentMethod = "cash" | "card" | null;
 export interface Order extends OrderInput {
   id: string;
   refused: boolean;
   courierRefused?: boolean;
+  deliveryStatus?: DeliveryStatus;
+  courierPaymentMethod?: CourierPaymentMethod;
   createdAt: string;
   updatedAt: string;
 }

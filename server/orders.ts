@@ -61,13 +61,18 @@ type Row = {
   created_at: string;
   updated_at: string;
 };
-const decode = (r: Row): Order => ({
-  ...JSON.parse(r.data),
-  id: r.id,
-  refused: !!r.refused,
-  createdAt: r.created_at,
-  updatedAt: r.updated_at,
-});
+const decode = (r: Row): Order => {
+  const parsed = JSON.parse(r.data);
+  return {
+    ...parsed,
+    id: r.id,
+    refused: !!r.refused,
+    deliveryStatus: parsed.deliveryStatus ?? null,
+    courierPaymentMethod: parsed.courierPaymentMethod ?? null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+};
 export function registerOrders(app: FastifyInstance, store: Store) {
   const db = store.db;
   const checkVersion = (
@@ -109,7 +114,7 @@ export function registerOrders(app: FastifyInstance, store: Store) {
         source: z.enum(["ALL", "STOREBOOKS", "MANGASTORE"]).default("ALL"),
         type: z.enum(["all", "delivery", "pickup", "mail"]).default("all"),
         status: z
-          .enum(["all", "unpaid", "paid", "courier_refused"])
+          .enum(["all", "unpaid", "paid", "not_delivered", "courier_refused"])
           .default("all"),
         from: date.optional(),
         to: date.optional(),
@@ -139,6 +144,10 @@ export function registerOrders(app: FastifyInstance, store: Store) {
       where.push("refused=0 AND json_extract(data,'$.isPaid')=1");
     } else if (q.status === "unpaid") {
       where.push("refused=0 AND COALESCE(json_extract(data,'$.isPaid'),0)=0");
+    } else if (q.status === "not_delivered") {
+      where.push(
+        "refused=0 AND json_extract(data,'$.deliveryType')='delivery' AND COALESCE(json_extract(data,'$.deliveryStatus'),'')<>'delivered'",
+      );
     } else if (q.status === "courier_refused") {
       where.push("COALESCE(json_extract(data,'$.courierRefused'),0)=1");
     }
@@ -322,6 +331,14 @@ export function registerOrders(app: FastifyInstance, store: Store) {
     if (existing.courierRefused && o.date === existing.date && !o.isPaid) {
       nextData.courierRefused = true;
     }
+    if (o.deliveryType === "delivery" && o.date === existing.date) {
+      if (existing.deliveryStatus) {
+        nextData.deliveryStatus = existing.deliveryStatus;
+      }
+      if (existing.courierPaymentMethod) {
+        nextData.courierPaymentMethod = existing.courierPaymentMethod;
+      }
+    }
     db.prepare(
       "UPDATE orders SET date=?,phone=?,data=?,updated_at=? WHERE id=?",
     ).run(
@@ -352,6 +369,8 @@ export function registerOrders(app: FastifyInstance, store: Store) {
       ) as Record<string, unknown>;
       parsed.date = nextDate;
       delete parsed.courierRefused;
+      delete parsed.deliveryStatus;
+      delete parsed.courierPaymentMethod;
       db.prepare("UPDATE orders SET date=?,data=?,updated_at=? WHERE id=?").run(
         nextDate,
         JSON.stringify(parsed),

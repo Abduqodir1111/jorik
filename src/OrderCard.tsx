@@ -192,7 +192,21 @@ export default memo(function OrderCard({
         <div className="order-card-logistics">
           <span className="order-card-type">
             <Icon size={14} aria-hidden="true" />
-            {type}
+            <span>{type}</span>
+            {order.deliveryType === "delivery" &&
+              order.deliveryStatus === "delivered" && (
+                <span className="delivery-status-badge is-delivered">
+                  {order.courierPaymentMethod === "cash"
+                    ? "Доставлено · Нал"
+                    : order.courierPaymentMethod === "card"
+                      ? "Доставлено · Карта"
+                      : "Доставлено ✓"}
+                </span>
+              )}
+            {order.deliveryType === "delivery" &&
+              order.deliveryStatus === "in_transit" && (
+                <span className="delivery-status-badge is-transit">В пути</span>
+              )}
           </span>
           {order.deliveryType === "delivery" && (
             <div className="order-address-line">

@@ -2,8 +2,10 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
   localDate,
+  type CourierPaymentMethod,
   type CourierSyncConfig,
   type CourierSyncStatus,
+  type DeliveryStatus,
   type Order,
 } from "../shared/orders.js";
 import type { DB } from "./db.js";
@@ -122,21 +124,78 @@ export function extractLast9Phones(cell: string): string[] {
 
 export type CourierRowDecision = "paid" | "refused" | "ignore";
 
-export function classifyCourierStatus(cell: string): CourierRowDecision {
+export interface ParsedCourierStatus {
+  deliveryStatus: DeliveryStatus;
+  courierPaymentMethod: CourierPaymentMethod;
+  courierRefused: boolean;
+  markPaid: boolean;
+}
+
+export function parseCourierStatus(cell: string): ParsedCourierStatus {
   const normalized = (cell ?? "")
     .replace(/[\uFE0E\uFE0F]/g, "")
     .trim()
     .toLocaleLowerCase("ru");
-  if (!normalized) return "ignore";
-  if (normalized.includes("❌") || normalized.includes("отказано"))
-    return "refused";
-  if (
-    normalized.includes("✅") ||
-    normalized.includes("наличные") ||
-    normalized.includes("карта") ||
-    normalized.includes("оплачено")
-  )
-    return "paid";
+  if (!normalized) {
+    return {
+      deliveryStatus: null,
+      courierPaymentMethod: null,
+      courierRefused: false,
+      markPaid: false,
+    };
+  }
+  if (normalized.includes("❌") || normalized.includes("отказано")) {
+    return {
+      deliveryStatus: null,
+      courierPaymentMethod: null,
+      courierRefused: true,
+      markPaid: false,
+    };
+  }
+  if (normalized.includes("наличные")) {
+    return {
+      deliveryStatus: "delivered",
+      courierPaymentMethod: "cash",
+      courierRefused: false,
+      markPaid: true,
+    };
+  }
+  if (normalized.includes("карта")) {
+    return {
+      deliveryStatus: "delivered",
+      courierPaymentMethod: "card",
+      courierRefused: false,
+      markPaid: true,
+    };
+  }
+  if (normalized.includes("оплачено") || normalized.includes("✅")) {
+    return {
+      deliveryStatus: "delivered",
+      courierPaymentMethod: null,
+      courierRefused: false,
+      markPaid: true,
+    };
+  }
+  if (normalized.includes("в пути") || normalized.includes("🚚")) {
+    return {
+      deliveryStatus: "in_transit",
+      courierPaymentMethod: null,
+      courierRefused: false,
+      markPaid: false,
+    };
+  }
+  return {
+    deliveryStatus: null,
+    courierPaymentMethod: null,
+    courierRefused: false,
+    markPaid: false,
+  };
+}
+
+export function classifyCourierStatus(cell: string): CourierRowDecision {
+  const parsed = parseCourierStatus(cell);
+  if (parsed.courierRefused) return "refused";
+  if (parsed.markPaid) return "paid";
   return "ignore";
 }
 
@@ -300,7 +359,7 @@ export class CourierSyncService {
     type ParsedSheetEntry = {
       isoDate: string;
       phones: string[];
-      decision: CourierRowDecision;
+      parsedStatus: ParsedCourierStatus;
     };
     const entries: ParsedSheetEntry[] = [];
     const datesToQuery = new Set<string>();
@@ -361,7 +420,7 @@ export class CourierSyncService {
         entries.push({
           isoDate,
           phones,
-          decision: classifyCourierStatus(row[7] ?? ""),
+          parsedStatus: parseCourierStatus(row[7] ?? ""),
         });
       }
     }
@@ -408,41 +467,52 @@ export class CourierSyncService {
 
       const applyDecision = (
         orderRow: OrderRow,
-        decision: CourierRowDecision,
+        parsedStatus: ParsedCourierStatus,
       ) => {
         const data = JSON.parse(orderRow.data) as Order;
+        const prevPaid = !!data.isPaid;
+        const prevRefused = !!data.courierRefused;
+        const prevDelivery = data.deliveryStatus ?? null;
+        const prevMethod = data.courierPaymentMethod ?? null;
+
+        const nextPaid = parsedStatus.markPaid ? true : prevPaid;
+        const nextRefused = parsedStatus.courierRefused
+          ? !orderRow.refused
+          : false;
+        const nextDelivery = parsedStatus.deliveryStatus;
+        const nextMethod = parsedStatus.courierPaymentMethod;
+
+        const changed =
+          nextPaid !== prevPaid ||
+          nextRefused !== prevRefused ||
+          nextDelivery !== prevDelivery ||
+          nextMethod !== prevMethod;
+        if (!changed) return;
+
+        data.isPaid = nextPaid;
+        if (nextRefused) data.courierRefused = true;
+        else delete data.courierRefused;
+
+        if (nextDelivery) data.deliveryStatus = nextDelivery;
+        else delete data.deliveryStatus;
+
+        if (nextMethod) data.courierPaymentMethod = nextMethod;
+        else delete data.courierPaymentMethod;
+
         const nextUpdatedAt = new Date(
           Math.max(Date.now(), Date.parse(orderRow.updated_at) + 1),
         ).toISOString();
+        this.db
+          .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
+          .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
+        orderRow.data = JSON.stringify(data);
+        orderRow.updated_at = nextUpdatedAt;
 
-        if (decision === "paid") {
-          if (!data.isPaid || data.courierRefused) {
-            data.isPaid = true;
-            if (data.courierRefused) delete data.courierRefused;
-            this.db
-              .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
-              .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
-            orderRow.data = JSON.stringify(data);
-            orderRow.updated_at = nextUpdatedAt;
-            updatedPaid++;
-          }
-        } else if (decision === "refused") {
-          if (!data.courierRefused && !orderRow.refused) {
-            data.courierRefused = true;
-            this.db
-              .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
-              .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
-            orderRow.data = JSON.stringify(data);
-            orderRow.updated_at = nextUpdatedAt;
-            updatedRefused++;
-          }
-        } else if (data.courierRefused) {
-          delete data.courierRefused;
-          this.db
-            .prepare("UPDATE orders SET data=?,updated_at=? WHERE id=?")
-            .run(JSON.stringify(data), nextUpdatedAt, orderRow.id);
-          orderRow.data = JSON.stringify(data);
-          orderRow.updated_at = nextUpdatedAt;
+        if (parsedStatus.markPaid && (!prevPaid || prevRefused)) {
+          updatedPaid++;
+        } else if (nextRefused && !prevRefused) {
+          updatedRefused++;
+        } else {
           updatedCleared++;
         }
       };
@@ -470,7 +540,7 @@ export class CourierSyncService {
           matchedEntryIndices.add(i);
           for (const orderRow of candidates) {
             matchedOrderIds.add(orderRow.id);
-            applyDecision(orderRow, entry.decision);
+            applyDecision(orderRow, entry.parsedStatus);
           }
         }
 
@@ -486,7 +556,7 @@ export class CourierSyncService {
           if (!candidates.size) continue;
           for (const orderRow of candidates) {
             matchedOrderIds.add(orderRow.id);
-            applyDecision(orderRow, entry.decision);
+            applyDecision(orderRow, entry.parsedStatus);
           }
         }
       })();

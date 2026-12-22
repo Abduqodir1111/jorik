@@ -694,6 +694,7 @@ export default function Orders({
                     <option value="all">Все статусы</option>
                     <option value="unpaid">Не оплачено</option>
                     <option value="paid">Оплачено</option>
+                    <option value="not_delivered">Не доставлено</option>
                     <option value="courier_refused">Отказы</option>
                   </select>
                 </label>

@@ -7,6 +7,7 @@ import {
   extractSpreadsheetId,
   isOurStoreCell,
   lastFourDays,
+  parseCourierStatus,
   parseCsv,
   sheetDateMatchesI1,
 } from "../server/courier-sync.js";
@@ -86,6 +87,43 @@ test("exact store filter excludes wholesale/other stores and status parser handl
   assert.equal(classifyCourierStatus("❌\uFE0F"), "refused");
   assert.equal(classifyCourierStatus("В пути 🚚"), "ignore");
   assert.equal(classifyCourierStatus(""), "ignore");
+
+  assert.deepEqual(parseCourierStatus("Наличные ✅\uFE0F"), {
+    deliveryStatus: "delivered",
+    courierPaymentMethod: "cash",
+    courierRefused: false,
+    markPaid: true,
+  });
+  assert.deepEqual(parseCourierStatus("Карта ✅\uFE0F"), {
+    deliveryStatus: "delivered",
+    courierPaymentMethod: "card",
+    courierRefused: false,
+    markPaid: true,
+  });
+  assert.deepEqual(parseCourierStatus("Оплачено ✅"), {
+    deliveryStatus: "delivered",
+    courierPaymentMethod: null,
+    courierRefused: false,
+    markPaid: true,
+  });
+  assert.deepEqual(parseCourierStatus("В пути 🚚"), {
+    deliveryStatus: "in_transit",
+    courierPaymentMethod: null,
+    courierRefused: false,
+    markPaid: false,
+  });
+  assert.deepEqual(parseCourierStatus("Отказано ❌\uFE0F"), {
+    deliveryStatus: null,
+    courierPaymentMethod: null,
+    courierRefused: true,
+    markPaid: false,
+  });
+  assert.deepEqual(parseCourierStatus(""), {
+    deliveryStatus: null,
+    courierPaymentMethod: null,
+    courierRefused: false,
+    markPaid: false,
+  });
 });
 
 test("CourierSyncService verifies I1 date, skips stale months/rows 1-3, excludes ОПТ, and recovers erroneous refusals", async () => {
@@ -295,11 +333,31 @@ test("CourierSyncService verifies I1 date, skips stale months/rows 1-3, excludes
     undefined,
   );
   assert.equal(
+    JSON.parse(orders.get("ord-was-refused-paid")!.data).deliveryStatus,
+    "delivered",
+  );
+  assert.equal(
+    JSON.parse(orders.get("ord-was-refused-paid")!.data).courierPaymentMethod,
+    "card",
+  );
+  assert.equal(
     JSON.parse(orders.get("ord-was-refused-transit")!.data).courierRefused,
     undefined,
   );
   assert.equal(
+    JSON.parse(orders.get("ord-was-refused-transit")!.data).deliveryStatus,
+    "in_transit",
+  );
+  assert.equal(
+    JSON.parse(orders.get("ord-was-refused-transit")!.data).isPaid,
+    false,
+  );
+  assert.equal(
     JSON.parse(orders.get("ord-was-refused-empty")!.data).courierRefused,
+    undefined,
+  );
+  assert.equal(
+    JSON.parse(orders.get("ord-was-refused-empty")!.data).deliveryStatus,
     undefined,
   );
   assert.equal(third.matchedRows, 3);
@@ -341,5 +399,13 @@ test("CourierSyncService verifies I1 date, skips stale months/rows 1-3, excludes
   assert.equal(
     JSON.parse(orders.get("ord-adjacent-day")!.data).isPaid,
     true,
+  );
+  assert.equal(
+    JSON.parse(orders.get("ord-adjacent-day")!.data).deliveryStatus,
+    "delivered",
+  );
+  assert.equal(
+    JSON.parse(orders.get("ord-adjacent-day")!.data).courierPaymentMethod,
+    "card",
   );
 });
