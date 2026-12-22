@@ -692,6 +692,12 @@ export class InstagramIntegration {
   }
   private markInboxRead(id: string, through: string) {
     const db = this.store.db;
+    const prev = db
+      .prepare(
+        "SELECT read_through FROM instagram_inbox_reads WHERE conversation_id=?",
+      )
+      .get(id) as { read_through: string } | undefined;
+    if (prev && prev.read_through >= through) return;
     db.prepare(
       "INSERT INTO instagram_inbox_reads(conversation_id,read_through) VALUES(?,?) ON CONFLICT(conversation_id) DO UPDATE SET read_through=MAX(read_through,excluded.read_through)",
     ).run(id, through);

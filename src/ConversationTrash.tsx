@@ -1,7 +1,7 @@
 import { apiRequest } from "./api";
 import { useModalFocus } from "./use-modal-focus";
 import { useEffect, useRef, useState } from "react";
-import { Trash2, X, RotateCcw, ChevronRight } from "lucide-react";
+import { Mail, Trash2, X, RotateCcw, ChevronRight } from "lucide-react";
 import type { Conversation } from "../shared/types";
 import "./conversation-trash.css";
 
@@ -11,10 +11,12 @@ function request<T>(path: string, init?: RequestInit) {
 export function ConversationActions({
   conversation,
   onClose,
+  onMarkUnread,
   onDelete,
 }: {
   conversation: Conversation;
   onClose: () => void;
+  onMarkUnread?: () => Promise<void>;
   onDelete: () => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
@@ -38,6 +40,28 @@ export function ConversationActions({
           : conversation.name}
       </h2>
 
+      {onMarkUnread && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            if (lock.current) return;
+            lock.current = true;
+            setBusy(true);
+            setError("");
+            try {
+              await onMarkUnread();
+            } catch {
+              setError("Не удалось отметить диалог непрочитанным.");
+            } finally {
+              lock.current = false;
+              setBusy(false);
+            }
+          }}
+        >
+          <Mail size={18} /> Отметить непрочитанным
+        </button>
+      )}
       <button
         type="button"
         className="conversation-delete"

@@ -24,6 +24,7 @@ import type { ArchiveJob } from "../shared/archive";
 import { archiveTimeline, mergeArchiveJobs } from "./archive-job-state";
 import { ChatCache } from "./chat-cache";
 import { reconcileList } from "./reconcile-list";
+import { shouldAutoMarkRead } from "./auto-read";
 import PlatformIcon from "./PlatformIcon";
 import AccountName from "./AccountName";
 import { recentConversations } from "../shared/inbox";
@@ -311,10 +312,15 @@ export default function App() {
       ),
     [],
   );
+  const [manualUnreadId, setManualUnreadId] = useState<string | null>(null);
   const selectConversation = useCallback((id: string) => {
+    setManualUnreadId(null);
     setSelected(id);
     setTemplatesOpen(false);
   }, []);
+  useEffect(() => {
+    setManualUnreadId((current) => (current === selected ? current : null));
+  }, [selected]);
   const [editing, setEditing] = useState<{
     message: Message;
     text: string;
@@ -729,33 +735,38 @@ export default function App() {
       active = false;
     };
   }, [selected]);
-  const selectedUnread =
-    conversations.find((conversation) => conversation.id === selected)
-      ?.unread ?? 0;
+  const selectedConversation = conversations.find(
+    (conversation) => conversation.id === selected,
+  );
+  const selectedUnread = selectedConversation?.unread ?? 0;
   const visibleIncomingId = messages
     .filter((m) => m.direction === "in" && m.conversationId === selected)
     .at(-1)?.id;
+  const autoRead = shouldAutoMarkRead({
+    selected,
+    page,
+    historyLoading,
+    selectedUnread,
+    manualUnreadId,
+    visibleIncomingId,
+    lastIncomingAt: selectedConversation?.lastIncomingAt,
+  });
   useEffect(() => {
-    if (
-      !selected ||
-      page !== "inbox" ||
-      historyLoading ||
-      !visibleIncomingId ||
-      selectedUnread === 0
-    )
-      return;
+    if (!selected || !autoRead.shouldMark) return;
     const markVisibleRead = () => {
       if (document.visibilityState !== "visible") return;
       api(`/conversations/${selected}/read`, "POST", {
         unread: false,
-        throughId: visibleIncomingId,
-      }).catch(report);
+        ...(autoRead.throughId ? { throughId: autoRead.throughId } : {}),
+      })
+        .then(() => refresh())
+        .catch(report);
     };
     markVisibleRead();
     document.addEventListener("visibilitychange", markVisibleRead);
     return () =>
       document.removeEventListener("visibilitychange", markVisibleRead);
-  }, [selected, page, historyLoading, visibleIncomingId, selectedUnread]);
+  }, [selected, autoRead.shouldMark, autoRead.throughId]);
   useLayoutEffect(() => {
     followLatest.current = true;
     setShowLatest(false);
@@ -993,6 +1004,7 @@ export default function App() {
         setReplyTargets((old) => ({ ...old, [id]: undefined }));
       }
       setDraftState("");
+      setManualUnreadId((current) => (current === id ? null : current));
       await history(id);
       await refresh();
     } catch (e) {
@@ -1011,14 +1023,19 @@ export default function App() {
     [],
   );
   async function markUnread(id: string) {
-    setUnreadMarkedId(id);
-    if (unreadMarkedTimer.current) clearTimeout(unreadMarkedTimer.current);
-    unreadMarkedTimer.current = setTimeout(() => {
-      setUnreadMarkedId((current) => (current === id ? null : current));
-    }, 1400);
-    await action(() =>
-      api(`/conversations/${id}/read`, "POST", { unread: true }),
-    );
+    if (selectedRef.current === id) setManualUnreadId(id);
+    try {
+      await api(`/conversations/${id}/read`, "POST", { unread: true });
+      setUnreadMarkedId(id);
+      if (unreadMarkedTimer.current) clearTimeout(unreadMarkedTimer.current);
+      unreadMarkedTimer.current = setTimeout(() => {
+        setUnreadMarkedId((current) => (current === id ? null : current));
+      }, 1400);
+      await refresh();
+    } catch (e) {
+      setManualUnreadId((current) => (current === id ? null : current));
+      report(e);
+    }
   }
   async function action(fn: () => Promise<unknown>) {
     try {
@@ -1941,6 +1958,11 @@ export default function App() {
           <ConversationActions
             conversation={conversationMenu}
             onClose={() => setConversationMenu(null)}
+            onMarkUnread={async () => {
+              const targetId = conversationMenu.id;
+              setConversationMenu(null);
+              await markUnread(targetId);
+            }}
             onDelete={async () => {
               await flushDrafts();
               setConversationMenu(null);
