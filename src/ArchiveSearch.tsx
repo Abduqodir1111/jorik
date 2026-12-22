@@ -67,6 +67,8 @@ export default function ArchiveSearch({
     [formats, setFormats] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const lock = useRef(false);
+  const [downloadingBook, setDownloadingBook] = useState<string | null>(null);
+  const downloadLock = useRef(false);
   const active = open;
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -468,8 +470,8 @@ export default function ArchiveSearch({
             )}
             {!loading && entries.length >= 15 && (
               <p className="archive-hint" role="status">
-                Показаны первые 15 результатов. Уточните название, чтобы найти
-                остальные.
+                Показаны первые {entries.length} результатов. Уточните название,
+                чтобы найти остальные.
               </p>
             )}
             {!loading && entries.length === limit && limit < 1000 && (
@@ -500,11 +502,13 @@ export default function ArchiveSearch({
             )}
             {bookQuery === normalizeArchiveQuery(q) &&
               books.map((b, i) => {
+                const bookKey = b.id + ":" + i;
+                const isDownloading = downloadingBook === bookKey;
                 const format =
                   b.formats.find((f) => f.downloadPath === formats[b.id]) ||
                   b.formats[0];
                 return (
-                  <article key={b.id + ":" + i}>
+                  <article key={bookKey}>
                     <b>{b.title}</b>
                     <small>{b.author}</small>
                     <div className="archive-actions">
@@ -534,8 +538,13 @@ export default function ArchiveSearch({
                           )
                         }
                         download
+                        aria-disabled={downloadingBook !== null}
                         onClick={async (event) => {
                           event.preventDefault();
+                          if (downloadLock.current) return;
+                          downloadLock.current = true;
+                          setDownloadingBook(bookKey);
+                          setCatalogError("");
                           const link = event.currentTarget;
                           try {
                             const response = await fetch(link.href, {
@@ -561,10 +570,21 @@ export default function ArchiveSearch({
                                 ? error.message
                                 : "Не удалось скачать книгу",
                             );
+                          } finally {
+                            downloadLock.current = false;
+                            setDownloadingBook(null);
                           }
                         }}
                       >
-                        <Download size={14} /> Скачать
+                        {isDownloading ? (
+                          <>
+                            <Loader size={14} /> Скачиваем…
+                          </>
+                        ) : (
+                          <>
+                            <Download size={14} /> Скачать
+                          </>
+                        )}
                       </a>
                     </div>
                   </article>

@@ -168,6 +168,8 @@ export default function Orders({
     Boolean(filters.to);
   const [exportDay, setExportDay] = useState<string | null>(null);
   const exportLock = useRef(false);
+  const [previewDay, setPreviewDay] = useState<string | null>(null);
+  const previewLock = useRef(false);
   const createAttempt = useRef<{ payload: string; key: string } | null>(null);
   const saveLock = useRef(false);
   const [ordersLoaded, setOrdersLoaded] = useState(false);
@@ -565,6 +567,35 @@ export default function Orders({
         totals: summarizeDayOrders(items),
       }));
   }, [orders]);
+  async function previewDayFile(day: string) {
+    if (previewLock.current) return;
+    previewLock.current = true;
+    setPreviewDay(day);
+    try {
+      const data = await request<Order[]>(
+        "/export?" +
+          new URLSearchParams({
+            startDate: day,
+            endDate: day,
+            source: "ALL",
+            scope: "all",
+          }),
+      );
+      setPreview({
+        sheet: generateDeliveryWorksheet(data),
+        filter: {
+          startDate: day,
+          endDate: day,
+          source: "ALL",
+        },
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Ошибка предпросмотра");
+    } finally {
+      previewLock.current = false;
+      setPreviewDay(null);
+    }
+  }
   async function exportDayFile(day: string) {
     if (exportLock.current) return;
     exportLock.current = true;
@@ -785,32 +816,11 @@ export default function Orders({
                   <button
                     aria-label={`Предпросмотр доставок ${day}`}
                     title="Предпросмотр"
-                    disabled={!sheet.rows.length}
-                    onClick={() =>
-                      void request<Order[]>(
-                        "/export?" +
-                          new URLSearchParams({
-                            startDate: day,
-                            endDate: day,
-                            source: "ALL",
-                            scope: "all",
-                          }),
-                      )
-                        .then((data) =>
-                          setPreview({
-                            sheet: generateDeliveryWorksheet(data),
-                            filter: {
-                              startDate: day,
-                              endDate: day,
-                              source: "ALL",
-                            },
-                          }),
-                        )
-                        .catch((e) => setError((e as Error).message))
-                    }
+                    disabled={!sheet.rows.length || previewDay !== null}
+                    onClick={() => void previewDayFile(day)}
                   >
                     <Eye size={16} />
-                    <span>Предпросмотр</span>
+                    <span>{previewDay === day ? "…" : "Предпросмотр"}</span>
                   </button>
                   <button
                     aria-label={`Скачать Excel для курьера ${day}`}

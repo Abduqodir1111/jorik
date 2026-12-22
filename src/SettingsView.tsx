@@ -85,7 +85,14 @@ export default function SettingsView({
         setCourierConfig(cfg);
         setCourierUrl(cfg.url);
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (!active) return;
+        setCourierMsg(
+          e instanceof Error
+            ? e.message
+            : "Не удалось загрузить настройки таблицы курьера",
+        );
+      });
     return () => {
       active = false;
     };

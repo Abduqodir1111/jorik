@@ -1,5 +1,5 @@
 /* App-shell caching only: authenticated /api/* data must never enter Cache Storage. */
-const SHELL_CACHE = "jorik-shell-v7";
+const SHELL_CACHE = "jorik-shell-v8";
 const SHELL_URLS = [
   "/",
   "/manifest.webmanifest",
@@ -90,29 +90,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navigation requests (e.g. "/" or "/?conversation=...") serve cached shell immediately
-  // and revalidate "/" in the background so cold/resumed PWA opens are instant.
+  // Navigation requests (e.g. "/" or "/?conversation=...") use network-first
+  // so deploys take effect immediately, falling back to cached "/" when offline.
   if (event.request.mode === "navigate") {
     event.respondWith(
       (async () => {
         const cache = await caches.open(SHELL_CACHE);
-        const cached = await cache.match("/");
-        const refresh = fetch("/", { cache: "no-cache" })
-          .then((res) => {
-            const type = res.headers.get("content-type") || "";
-            if (res.ok && type.includes("text/html")) {
-              void cache.put("/", res.clone());
-            }
-            return res;
-          })
-          .catch(() => undefined);
-        if (cached) {
-          if (typeof event.waitUntil === "function") event.waitUntil(refresh);
-          return cached;
+        try {
+          const fresh = await fetch("/", { cache: "no-cache" });
+          const type = fresh.headers.get("content-type") || "";
+          if (fresh.ok && type.includes("text/html")) {
+            void cache.put("/", fresh.clone());
+          }
+          return fresh;
+        } catch (error) {
+          const cached = await cache.match("/");
+          if (cached) return cached;
+          throw error;
         }
-        const fresh = await refresh;
-        if (fresh) return fresh;
-        return fetch(event.request);
       })(),
     );
     return;

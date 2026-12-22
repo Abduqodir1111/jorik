@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 
-function createSwHarness(options?: { failBadge?: boolean }) {
+function createSwHarness(options?: { failBadge?: boolean; failNetwork?: boolean }) {
   const handlers: Record<string, Function> = {};
   const cacheMap = new Map<string, Map<string, any>>();
   const badgeCalls: Array<number | "clear"> = [];
@@ -49,6 +49,9 @@ function createSwHarness(options?: { failBadge?: boolean }) {
   const fetch = async (req: any) => {
     const url = keyOf(req);
     fetchCalls.push(url);
+    if (options?.failNetwork) {
+      throw new Error("offline");
+    }
     return {
       ok: true,
       body: `network:${url}`,
@@ -159,9 +162,8 @@ test("sw caches app shell and hashed assets while bypassing /api/* and /sw.js", 
     assert.equal(responded, false, `must bypass ${path}`);
   }
 
-  // Navigation request serves cached shell immediately and revalidates "/" in background
+  // Navigation request uses network-first and updates cached "/"
   let navResponse: Promise<any> | undefined;
-  let bgTask: Promise<unknown> = Promise.resolve();
   h.handlers.fetch({
     request: {
       method: "GET",
@@ -171,14 +173,29 @@ test("sw caches app shell and hashed assets while bypassing /api/* and /sw.js", 
     respondWith: (p: Promise<any>) => {
       navResponse = p;
     },
-    waitUntil: (p: Promise<unknown>) => {
-      bgTask = p;
-    },
+    waitUntil,
   });
   const firstNav = await navResponse;
-  assert.equal(firstNav.body, "cached:/");
-  await bgTask;
+  assert.equal(firstNav.body, "network:/");
   assert.ok(h.fetchCalls.includes("/"));
+
+  // Offline navigation falls back to cached "/"
+  const offline = createSwHarness({ failNetwork: true });
+  offline.handlers.install({ waitUntil });
+  await pending;
+  let offlineNav: Promise<any> | undefined;
+  offline.handlers.fetch({
+    request: {
+      method: "GET",
+      mode: "navigate",
+      url: "https://inbox.storebooks.uz/?conversation=abc",
+    },
+    respondWith: (p: Promise<any>) => {
+      offlineNav = p;
+    },
+    waitUntil,
+  });
+  assert.equal((await offlineNav).body, "cached:/");
 
   // Hashed /assets/* is cache-first
   const assetUrl = "https://inbox.storebooks.uz/assets/index-Abc123.js";

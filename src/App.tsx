@@ -353,17 +353,13 @@ export default function App() {
   }, []);
   const reactMessage = useCallback(
     async (message: Message, emoji: string | null) => {
-      try {
-        patchMessage(
-          await api<Message>(`/messages/${message.id}/reaction`, "PUT", {
-            emoji,
-          }),
-        );
-      } catch (e) {
-        report(e);
-      }
+      patchMessage(
+        await api<Message>(`/messages/${message.id}/reaction`, "PUT", {
+          emoji,
+        }),
+      );
     },
-    [patchMessage, report],
+    [patchMessage],
   );
   function removeMessage(deleted: {
     id: string;
@@ -401,12 +397,6 @@ export default function App() {
     );
   }
   const deleteMessage = useCallback(async (message: Message) => {
-    if (
-      !window.confirm(
-        "Удалить это сообщение у вас и у собеседника в Telegram? Это нельзя отменить.",
-      )
-    )
-      return;
     const result = await api<{
       id: string;
       conversationId: string;

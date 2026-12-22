@@ -224,32 +224,32 @@ export default function ArchiveBrowser({
             >
               <X size={20} />
             </button>
-            <a
-              className="archive-corner-btn"
-              aria-label={
-                sharingConfigured
-                  ? folder
-                    ? "Поделиться исходной папкой"
-                    : "Поделиться ссылкой"
-                  : "Общий доступ не настроен"
-              }
-              title={
-                sharingConfigured
-                  ? folder
-                    ? "Поделиться исходной папкой"
-                    : "Поделиться ссылкой"
-                  : "Общий доступ не настроен"
-              }
-              aria-disabled={!sharingConfigured}
-              onClick={(event) => {
-                if (!sharingConfigured) event.preventDefault();
-              }}
-              href={"/archive-open.html?id=" + encodeURIComponent(entry.id)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Share2 size={18} />
-            </a>
+            {sharingConfigured ? (
+              <a
+                className="archive-corner-btn"
+                aria-label={
+                  folder ? "Поделиться исходной папкой" : "Поделиться ссылкой"
+                }
+                title={
+                  folder ? "Поделиться исходной папкой" : "Поделиться ссылкой"
+                }
+                href={"/archive-open.html?id=" + encodeURIComponent(entry.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Share2 size={18} />
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="archive-corner-btn"
+                aria-label="Общий доступ не настроен"
+                title="Общий доступ не настроен"
+                disabled
+              >
+                <Share2 size={18} />
+              </button>
+            )}
           </div>
         </header>
         {entry.type === "folder" && (media || folder) && (
