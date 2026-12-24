@@ -331,3 +331,130 @@ test("Instagram preview URLs are validated and shared media IDs cannot become ar
     1,
   );
 });
+
+test("Instagram forwarded posts, Reels, and story mentions parse as share cards instead of broken videos", async () => {
+  // Graph API history response with an instagram.com web URL in video_data
+  const fromGraph = instagramAttachments(
+    [{ video_data: { url: "https://www.instagram.com/p/DhPy_TvMMOT/" } }],
+    "msg-1",
+  );
+  assert.equal(fromGraph.length, 1);
+  assert.equal(fromGraph[0].kind, "share");
+  assert.equal(fromGraph[0].shareType, "post");
+  assert.equal(fromGraph[0].name, "Пост Instagram");
+  assert.equal(
+    fromGraph[0].externalUrl,
+    "https://www.instagram.com/p/DhPy_TvMMOT/",
+  );
+
+  // Webhook events: ig_reel with post URL, ig_reel with reel URL + title, share with CDN preview, story_mention
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jorik-ig-reels-"));
+  const db = openDb(dir, "real"),
+    store = new Store(db);
+  let networkFetches = 0;
+  const ig = new InstagramIntegration(store, {
+    token: "tok",
+    receiveMode: "webhook",
+    fetcher: (async (url: string) => {
+      if (url.includes("/me"))
+        return Response.json({
+          id: "page",
+          instagram_business_account: { id: "shop", username: "shop" },
+        });
+      networkFetches++;
+      return Response.json({ id: "none" });
+    }) as typeof fetch,
+  });
+  try {
+    await ig.sync();
+    ig.receiveWebhook({
+      id: "shop",
+      messaging: [
+        {
+          sender: { id: "customer" },
+          recipient: { id: "shop" },
+          timestamp: Date.now(),
+          message: {
+            mid: "m-post-link",
+            attachments: [
+              {
+                type: "ig_reel",
+                payload: {
+                  url: "https://www.instagram.com/p/DhPy_TvMMOT/",
+                  title: "Акция 1+1=3",
+                },
+              },
+            ],
+          },
+        },
+        {
+          sender: { id: "customer" },
+          recipient: { id: "shop" },
+          timestamp: Date.now() + 1000,
+          message: {
+            mid: "m-reel-link",
+            attachments: [
+              {
+                type: "ig_reel",
+                payload: {
+                  url: "https://www.instagram.com/reel/AbCdEf123/",
+                  title: "Обзор книги",
+                },
+              },
+            ],
+          },
+        },
+        {
+          sender: { id: "customer" },
+          recipient: { id: "shop" },
+          timestamp: Date.now() + 2000,
+          message: {
+            mid: "m-story-mention",
+            attachments: [
+              {
+                type: "story_mention",
+                payload: {
+                  url: "https://lookaside.fbsbx.com/ig_messaging_cdn/story-preview",
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const c = store.conversations()[0];
+    const msgs = store.messages(c.id);
+    assert.equal(msgs.length, 3);
+
+    assert.equal(msgs[0].attachments[0].kind, "share");
+    assert.equal(msgs[0].attachments[0].shareType, "post");
+    assert.equal(msgs[0].attachments[0].title, "Акция 1+1=3");
+    assert.equal(
+      msgs[0].attachments[0].externalUrl,
+      "https://www.instagram.com/p/DhPy_TvMMOT/",
+    );
+    // HTML page URL must not be saved as a proxyable media source
+    const savedHtmlSource = db
+      .prepare("SELECT * FROM instagram_media_sources WHERE message_id=?")
+      .get(msgs[0].id);
+    assert.equal(savedHtmlSource, undefined);
+
+    assert.equal(msgs[1].attachments[0].kind, "share");
+    assert.equal(msgs[1].attachments[0].shareType, "reel");
+    assert.equal(msgs[1].attachments[0].name, "Reels Instagram");
+    assert.equal(msgs[1].attachments[0].title, "Обзор книги");
+
+    assert.equal(msgs[2].attachments[0].kind, "share");
+    assert.equal(msgs[2].attachments[0].shareType, "story");
+    assert.equal(msgs[2].attachments[0].name, "Сторис Instagram");
+    assert.equal(
+      msgs[2].attachments[0].previewUrl,
+      `/api/instagram/media/${msgs[2].id}/0`,
+    );
+    assert.equal(networkFetches, 0);
+  } finally {
+    await ig.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

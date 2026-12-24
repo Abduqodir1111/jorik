@@ -53,7 +53,11 @@ export interface Attachment {
   latitude?: number;
   longitude?: number;
   duration?: number;
-  kind: "image" | "video" | "file" | "voice" | "sticker" | "location";
+  title?: string;
+  externalUrl?: string;
+  previewUrl?: string;
+  shareType?: "post" | "reel" | "story" | "share";
+  kind: "image" | "video" | "file" | "voice" | "sticker" | "location" | "share";
   url: string;
   name: string;
   mime: string;

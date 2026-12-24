@@ -3,6 +3,7 @@ import { useSwipeReply } from "./useSwipeReply";
 import { canSwipeReply } from "./swipe-reply-gesture";
 import VoicePlayer from "./VoicePlayer";
 import LocationCard from "./LocationCard";
+import ShareCard from "./ShareCard";
 import StickerRenderer from "./StickerRenderer";
 import MessageActions from "./MessageActions";
 import React, {
@@ -256,6 +257,8 @@ export default memo(function MessageTimeline({
                     <StickerRenderer attachment={att} />
                   ) : att.kind === "location" ? (
                     <LocationCard attachment={att} />
+                  ) : att.kind === "share" ? (
+                    <ShareCard attachment={att} />
                   ) : att.kind === "image" ? (
                     <Photo attachment={att} />
                   ) : att.kind === "video" ? (

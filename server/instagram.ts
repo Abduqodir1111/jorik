@@ -12,6 +12,7 @@ import {
 import {
   instagramAttachments,
   instagramMedia,
+  isInstagramPageUrl,
   trustedInstagramMediaUrl,
   type InstagramMedia,
 } from "./instagram-media.js";
@@ -431,11 +432,14 @@ export class InstagramIntegration {
               (media.length
                 ? media.some((a) => a.kind === "location")
                   ? "Геолокация"
-                  : media.some((a) => a.kind === "voice")
-                    ? "Голосовое сообщение"
-                    : media.some((a) => a.kind === "video")
-                      ? "Видео"
-                      : "Фотография"
+                  : media.some((a) => a.kind === "share")
+                    ? media.find((a) => a.kind === "share")?.name ||
+                      "Публикация Instagram"
+                    : media.some((a) => a.kind === "voice")
+                      ? "Голосовое сообщение"
+                      : media.some((a) => a.kind === "video")
+                        ? "Видео"
+                        : "Фотография"
                 : "[Вложение Instagram недоступно — откройте в Instagram]"),
             saved.id,
             media.length,
@@ -899,34 +903,104 @@ export class InstagramIntegration {
                     : undefined,
                 attachments: Array.isArray(message.attachments)
                   ? {
-                      data: message.attachments.map((a: any) =>
-                        a.type === "location"
-                          ? {
-                              location_data: {
-                                latitude: a.payload?.coordinates?.lat,
-                                longitude: a.payload?.coordinates?.long,
-                                name: a.title,
-                                address:
-                                  typeof a.address === "string"
-                                    ? a.address
-                                    : a.payload?.address,
+                      data: message.attachments.map((a: any): InstagramMedia => {
+                        const type = String(a?.type || "").toLowerCase();
+                        const payloadUrl = a?.payload?.url;
+                        const title =
+                          typeof a?.payload?.title === "string"
+                            ? a.payload.title
+                            : typeof a?.title === "string"
+                              ? a.title
+                              : undefined;
+                        if (type === "location") {
+                          return {
+                            location_data: {
+                              latitude: a.payload?.coordinates?.lat,
+                              longitude: a.payload?.coordinates?.long,
+                              name: a.title,
+                              address:
+                                typeof a.address === "string"
+                                  ? a.address
+                                  : a.payload?.address,
+                            },
+                          };
+                        }
+                        if (type === "audio" || type === "voice_media") {
+                          return { audio_data: { url: payloadUrl } };
+                        }
+                        if (
+                          type === "share" ||
+                          type === "story_mention" ||
+                          type === "fallback"
+                        ) {
+                          return {
+                            share_data: {
+                              url: payloadUrl,
+                              title,
+                              preview_url: isInstagramPageUrl(payloadUrl)
+                                ? undefined
+                                : payloadUrl,
+                              share_type:
+                                type === "story_mention" ? "story" : "share",
+                            },
+                          };
+                        }
+                        if (type === "ig_reel" || type === "reel") {
+                          if (!payloadUrl || isInstagramPageUrl(payloadUrl)) {
+                            return {
+                              share_data: {
+                                url: payloadUrl,
+                                title,
+                                share_type: "reel",
                               },
-                            }
-                          : a.type === "audio" || a.type === "voice_media"
-                            ? { audio_data: { url: a.payload?.url } }
-                            : a.type === "video" ||
-                                a.type === "ig_reel" ||
-                                a.type === "reel"
-                              ? { video_data: { url: a.payload?.url } }
-                              : {
-                                  image_data: { url: a.payload?.url },
-                                  ...(["ig_post", "post"].includes(a.type) &&
-                                  typeof a.payload?.ig_post_media_id ===
-                                    "string"
-                                    ? { media_id: a.payload.ig_post_media_id }
-                                    : {}),
-                                },
-                      ),
+                            };
+                          }
+                          return { video_data: { url: payloadUrl } };
+                        }
+                        if (type === "video") {
+                          if (isInstagramPageUrl(payloadUrl)) {
+                            return {
+                              share_data: {
+                                url: payloadUrl,
+                                title,
+                                share_type: "reel",
+                              },
+                            };
+                          }
+                          return { video_data: { url: payloadUrl } };
+                        }
+                        if (type === "ig_post" || type === "post") {
+                          const hasMediaId =
+                            typeof a.payload?.ig_post_media_id === "string";
+                          if (isInstagramPageUrl(payloadUrl) && !hasMediaId) {
+                            return {
+                              share_data: {
+                                url: payloadUrl,
+                                title,
+                                share_type: "post",
+                              },
+                            };
+                          }
+                          return {
+                            image_data: { url: payloadUrl },
+                            ...(hasMediaId
+                              ? { media_id: a.payload.ig_post_media_id }
+                              : {}),
+                          };
+                        }
+                        if (isInstagramPageUrl(payloadUrl)) {
+                          return {
+                            share_data: {
+                              url: payloadUrl,
+                              title,
+                              share_type: "share",
+                            },
+                          };
+                        }
+                        return {
+                          image_data: { url: payloadUrl },
+                        };
+                      }),
                     }
                   : undefined,
               },
@@ -1112,7 +1186,7 @@ export class InstagramIntegration {
           throw error;
       }
     }
-    if (!candidateUrl)
+    if (!candidateUrl || isInstagramPageUrl(candidateUrl))
       throw new HttpError("Meta больше не предоставляет это вложение.");
     let url: string = candidateUrl;
     let response: Response | undefined;

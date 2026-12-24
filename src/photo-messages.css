@@ -97,3 +97,56 @@
 .message-row.out .bubble.photo-only .message-quote strong {
   color: var(--accent);
 }
+
+.share-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 210px;
+  max-width: 280px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.22));
+  background: var(--hover, rgba(128, 128, 128, 0.08));
+}
+.share-card-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.share-card-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent, #934866);
+}
+.share-card-preview {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.share-card-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.share-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent, #934866);
+  text-decoration: none;
+}
+.share-card-link:hover {
+  text-decoration: underline;
+}

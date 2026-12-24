@@ -15,7 +15,7 @@ export function messageCaption(message: Message) {
   if (
     message.attachments.some(
       (a) =>
-        ["sticker", "voice", "location"].includes(a.kind) &&
+        ["sticker", "voice", "location", "share"].includes(a.kind) &&
         a.name === message.text,
     )
   )
@@ -32,6 +32,7 @@ export function replyPreview(message: Message) {
       sticker: "Стикер",
       voice: "Голосовое сообщение",
       location: "Геолокация",
+      share: message.attachments[0]?.name || "Публикация Instagram",
       file: "Файл",
     }[message.attachments[0]?.kind] ||
     "Сообщение"
