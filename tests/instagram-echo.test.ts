@@ -81,7 +81,7 @@ for (const early of [true, false])
           recipient: { id: "customer" },
           messaging_type: "RESPONSE",
           message: { text: replyText },
-          reply_to: { mid: questionMid },
+          reply_to: { mid: envelope("", 790) },
         },
       ]);
       assert.equal(

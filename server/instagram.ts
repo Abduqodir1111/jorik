@@ -1409,13 +1409,16 @@ export class InstagramIntegration {
     },
     send: async (a, m) => {
       this.adapter.validateReply(a, m);
-      const replyMid = m.replyToId
+      const rawReplyMid = m.replyToId
         ? this.store.message(m.conversationId, m.replyToId)?.externalId
         : undefined;
-      if (m.replyToId && !replyMid)
+      if (m.replyToId && !rawReplyMid)
         throw new SendFailure(
           "Сообщение для ответа больше недоступно в Jorik.",
         );
+      const replyMid = rawReplyMid
+        ? instagramGraphMessageId(rawReplyMid)
+        : undefined;
       let message: unknown = { text: m.text };
       const archive = this.store.db
         .prepare(
@@ -1531,12 +1534,19 @@ export class InstagramIntegration {
             "Instagram reply_to rejected with code 100; retrying without reply_to",
             JSON.stringify({
               account: this.accountId,
+              messageId: m.id,
               code: graphErr.graphCode,
               error_subcode: graphErr.graphSubcode,
               message: graphErr.graphMessage,
             }),
           );
           result = await this.request(`${this.pageId}/messages`, payload);
+          // Do not keep a fake quote in Jorik when Meta delivered the message without reply_to.
+          this.store.db
+            .prepare(
+              "UPDATE messages SET reply_to_id=NULL,reply_to_external_id=NULL,reply_snapshot=NULL WHERE id=?",
+            )
+            .run(m.id);
         }
       } else {
         result = await this.request(`${this.pageId}/messages`, payload);

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { InstagramIntegration } from "../server/instagram.js";
+import { instagramGraphMessageId } from "../server/instagram-message-key.js";
 import type { Account, Message } from "../shared/types.js";
 import type { Adapter } from "../server/adapters.js";
 import type { Store } from "../server/store.js";
@@ -8,10 +9,16 @@ import type { Store } from "../server/store.js";
 function mockStore(replyExternalId: string) {
   let registeredAdapter: Adapter | undefined;
   const nowIso = new Date().toISOString();
+  const clearedReplyIds: string[] = [];
   const db = {
     prepare(sql: string) {
       return {
-        run: () => ({ changes: 1 }),
+        run: (...args: unknown[]) => {
+          if (sql.includes("reply_to_id=NULL")) {
+            clearedReplyIds.push(String(args[0]));
+          }
+          return { changes: 1 };
+        },
         all: () => [],
         get: () => {
           if (sql.includes("FROM instagram_threads"))
@@ -39,7 +46,7 @@ function mockStore(replyExternalId: string) {
         ? ({ id, externalId: replyExternalId } as Message)
         : undefined,
   } as unknown as Store;
-  return { store, getAdapter: () => registeredAdapter! };
+  return { store, getAdapter: () => registeredAdapter!, clearedReplyIds };
 }
 
 const account: Account = {
@@ -83,7 +90,7 @@ test("Instagram reply_to uses externalId, logs code/subcode/message, and falls b
     warnings.push(args.map(String).join(" "));
   };
 
-  const { store, getAdapter } = mockStore("m_original_ig_mid_123");
+  const { store, getAdapter, clearedReplyIds } = mockStore("m_original_ig_mid_123");
   const ig = new InstagramIntegration(store, {
     accountId: "instagram-1",
     token: "test-token",
@@ -123,6 +130,7 @@ test("Instagram reply_to uses externalId, logs code/subcode/message, and falls b
     assert.deepEqual(bodies[0].reply_to, { mid: "m_original_ig_mid_123" });
     assert.equal(bodies[1].reply_to, undefined);
     assert.deepEqual(bodies[1].message, { text: "Здравствуйте!" });
+    assert.deepEqual(clearedReplyIds, ["msg-out-1"]);
     assert.ok(
       warnings.some(
         (w) =>
@@ -138,12 +146,50 @@ test("Instagram reply_to uses externalId, logs code/subcode/message, and falls b
   }
 });
 
+test("Instagram reply_to converts webhook new_ig_dm_item externalId to Graph ig_dm_item mid", async () => {
+  const webhookMid =
+    "bmV3X2lnX2RtX2l0ZAW06MTpJR01lc3NhZA2VJRDoxNzg0MTQzODExOTA2NjUwMzozNDAyODIzNjY4NDE3MTAzMDEyNDQyNTk3NDgxMDkwNzE5Mjc4OTE6MzMxNjg5NTg1OTcwMTYxNTA5MDQ1MDAzNDQzNTM0NTYxMjgZD";
+  const expectedGraphMid = instagramGraphMessageId(webhookMid);
+  assert.notEqual(expectedGraphMid, webhookMid);
+  assert.ok(expectedGraphMid.startsWith("aWdfZAG1faXRlb"));
+
+  const bodies: Array<Record<string, unknown>> = [];
+  const { store, getAdapter, clearedReplyIds } = mockStore(webhookMid);
+  const ig = new InstagramIntegration(store, {
+    accountId: "instagram-1",
+    token: "test-token",
+    receiveMode: "webhook",
+    fetcher: (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("me?fields=")) {
+        return Response.json({
+          id: "page-1",
+          instagram_business_account: { id: "ig-shop-1", username: "shop" },
+        });
+      }
+      const parsed = JSON.parse(String(init?.body ?? "{}"));
+      bodies.push(parsed);
+      return Response.json({ message_id: "m_sent_quoted_ok" });
+    }) as typeof fetch,
+  });
+
+  try {
+    await ig.sync();
+    const res = await getAdapter().send(account, baseMessage, "idem-3");
+    assert.equal(res.externalId, "m_sent_quoted_ok");
+    assert.equal(bodies.length, 1);
+    assert.deepEqual(bodies[0].reply_to, { mid: expectedGraphMid });
+    assert.deepEqual(clearedReplyIds, []);
+  } finally {
+    await ig.close();
+  }
+});
+
 test("Instagram reply_to does not retry on non-100 errors and preserves subcode/message", async () => {
   let calls = 0;
   const origWarn = console.warn;
   console.warn = () => {};
 
-  const { store, getAdapter } = mockStore("m_original_ig_mid_123");
+  const { store, getAdapter, clearedReplyIds } = mockStore("m_original_ig_mid_123");
   const ig = new InstagramIntegration(store, {
     accountId: "instagram-1",
     token: "test-token",
