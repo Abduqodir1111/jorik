@@ -190,6 +190,14 @@ export async function createApp(opts: {
       const integration = new InstagramIntegration(store, {
         ...options,
         accountId,
+        lookupSiblingMedia: async (shortcode) => {
+          for (const [otherId, other] of instagrams) {
+            if (otherId === accountId) continue;
+            const found = await other.lookupOwnMediaByShortcode(shortcode);
+            if (found) return found;
+          }
+          return undefined;
+        },
       });
       instagrams.set(accountId, integration);
       integration.start();
@@ -745,17 +753,29 @@ export async function createApp(opts: {
   app.get<{ Params: { id: string } }>(
     "/api/conversations/:id/messages",
     async (req) => {
-      store.conversation(req.params.id);
+      const conv = store.conversation(req.params.id);
       const query = z
         .object({
           limit: z.coerce.number().int().min(1).max(300).default(100),
           before: z.string().uuid().optional(),
         })
         .parse(req.query);
-      return store.messages(req.params.id, {
+      const messages = store.messages(req.params.id, {
         limit: query.limit,
         before: query.before,
       });
+      const ig = instagrams.get(conv.accountId);
+      if (ig) {
+        for (const msg of messages) {
+          const share = msg.attachments.find(
+            (a) => a.kind === "share" && !a.mediaUrl && a.externalUrl,
+          );
+          if (share) {
+            void ig.enrichSharedMessage(conv.id, msg.id, share.externalUrl);
+          }
+        }
+      }
+      return messages;
     },
   );
   app.put<{ Params: { id: string } }>(

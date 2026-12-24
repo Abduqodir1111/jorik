@@ -22,11 +22,20 @@ import { randomUUID } from "node:crypto";
 import type { Account, Message } from "../shared/types.js";
 import { DemoAdapter, SendFailure, type Adapter } from "./adapters.js";
 import type { Store } from "./store.js";
+export type OwnInstagramMedia = {
+  id: string;
+  mediaType: string;
+  caption?: string;
+  permalink?: string;
+  hasThumbnail: boolean;
+  ownerAccountId: string;
+};
 export type InstagramOptions = {
   accountId?: "instagram-1" | "instagram-2" | "instagram-3";
   token: string;
   receiveMode?: "polling" | "webhook";
   fetcher?: typeof fetch;
+  lookupSiblingMedia?: (shortcode: string) => Promise<OwnInstagramMedia | undefined>;
 };
 type Person = { id: string; username?: string; name?: string };
 type IGMessage = {
@@ -84,58 +93,49 @@ export class InstagramIntegration {
   private compactListing = false;
   private ownMediaCache?: {
     fetchedAt: number;
-    byShortcode: Map<
-      string,
-      {
-        id: string;
-        mediaType: string;
-        caption?: string;
-        permalink?: string;
-        hasThumbnail: boolean;
-      }
-    >;
+    byShortcode: Map<string, OwnInstagramMedia>;
   };
   private ownMediaFetch?: Promise<void>;
+  private readonly enrichedShareIds = new Set<string>();
+  private readonly enrichInFlight = new Map<string, Promise<void>>();
   private async refreshOwnMediaCache() {
     if (!this.igId || this.closed || Date.now() < this.cooldown) return;
     if (
       this.ownMediaCache &&
-      Date.now() - this.ownMediaCache.fetchedAt < 15 * 60 * 1000
+      Date.now() - this.ownMediaCache.fetchedAt < 30 * 60 * 1000
     )
       return;
     if (this.ownMediaFetch) return this.ownMediaFetch;
     this.ownMediaFetch = (async () => {
       try {
-        const res = await this.request(
-          `${encodeURIComponent(this.igId)}/media?fields=id,media_type,thumbnail_url,caption,permalink&limit=50`,
-          undefined,
-          { timeoutMs: 15000, ambiguousOnError: false },
-        );
-        const byShortcode = new Map<
-          string,
-          {
-            id: string;
-            mediaType: string;
-            caption?: string;
-            permalink?: string;
-            hasThumbnail: boolean;
+        const byShortcode = new Map<string, OwnInstagramMedia>();
+        let after = "";
+        for (let page = 0; page < 2 && !this.closed; page++) {
+          const res = await this.request(
+            `${encodeURIComponent(this.igId)}/media?fields=id,media_type,thumbnail_url,caption,permalink&limit=100${after ? "&after=" + encodeURIComponent(after) : ""}`,
+            undefined,
+            { timeoutMs: 15000, ambiguousOnError: false },
+          );
+          const items = Array.isArray(res?.data) ? res.data : [];
+          for (const item of items) {
+            if (typeof item?.id !== "string" || !/^\d{1,32}$/.test(item.id))
+              continue;
+            const sc = extractInstagramShortcode(item.permalink);
+            if (!sc) continue;
+            byShortcode.set(sc, {
+              id: item.id,
+              mediaType: String(item.media_type || "IMAGE").toUpperCase(),
+              caption:
+                typeof item.caption === "string" && item.caption.trim()
+                  ? item.caption.trim().slice(0, 300)
+                  : undefined,
+              permalink: isInstagramPageUrl(item.permalink) ?? undefined,
+              hasThumbnail: !!trustedInstagramCdnUrl(item.thumbnail_url),
+              ownerAccountId: this.accountId,
+            });
           }
-        >();
-        for (const item of Array.isArray(res?.data) ? res.data : []) {
-          if (typeof item?.id !== "string" || !/^\d{1,32}$/.test(item.id))
-            continue;
-          const sc = extractInstagramShortcode(item.permalink);
-          if (!sc) continue;
-          byShortcode.set(sc, {
-            id: item.id,
-            mediaType: String(item.media_type || "IMAGE").toUpperCase(),
-            caption:
-              typeof item.caption === "string" && item.caption.trim()
-                ? item.caption.trim().slice(0, 300)
-                : undefined,
-            permalink: isInstagramPageUrl(item.permalink) ?? undefined,
-            hasThumbnail: !!trustedInstagramCdnUrl(item.thumbnail_url),
-          });
+          after = res?.paging?.next ? (res?.paging?.cursors?.after ?? "") : "";
+          if (!after || !items.length) break;
         }
         this.ownMediaCache = { fetchedAt: Date.now(), byShortcode };
       } catch (error) {
@@ -152,6 +152,13 @@ export class InstagramIntegration {
     })();
     return this.ownMediaFetch;
   }
+  async lookupOwnMediaByShortcode(
+    shortcode: string,
+  ): Promise<OwnInstagramMedia | undefined> {
+    if (!shortcode || this.closed || !this.igId) return undefined;
+    await this.refreshOwnMediaCache();
+    return this.ownMediaCache?.byShortcode.get(shortcode);
+  }
   async enrichSharedMessage(
     conversationId: string,
     messageId: string,
@@ -159,89 +166,95 @@ export class InstagramIntegration {
     mediaId?: string,
   ) {
     if (this.closed || !this.igId) return;
-    try {
-      let resolved:
-        | {
-            id: string;
-            mediaType: string;
-            caption?: string;
-            permalink?: string;
-            hasThumbnail: boolean;
+    const inflight = this.enrichInFlight.get(messageId);
+    if (inflight) return inflight;
+    if (this.enrichedShareIds.has(messageId)) return;
+    if (this.enrichedShareIds.size >= 500) this.enrichedShareIds.clear();
+    this.enrichedShareIds.add(messageId);
+    const task = (async () => {
+      try {
+        let resolved: OwnInstagramMedia | undefined;
+        if (mediaId && /^\d{1,32}$/.test(mediaId)) {
+          const post = await this.request(
+            `${mediaId}?fields=id,media_type,media_url,thumbnail_url,caption,permalink`,
+            undefined,
+            { timeoutMs: 15000, ambiguousOnError: false },
+          );
+          if (post?.media_url || post?.thumbnail_url) {
+            resolved = {
+              id: mediaId,
+              mediaType: String(post.media_type || "IMAGE").toUpperCase(),
+              caption:
+                typeof post.caption === "string" && post.caption.trim()
+                  ? post.caption.trim().slice(0, 300)
+                  : undefined,
+              permalink: isInstagramPageUrl(post.permalink) ?? undefined,
+              hasThumbnail: !!trustedInstagramCdnUrl(post.thumbnail_url),
+              ownerAccountId: this.accountId,
+            };
           }
-        | undefined;
-      if (mediaId && /^\d{1,32}$/.test(mediaId)) {
-        const post = await this.request(
-          `${mediaId}?fields=id,media_type,media_url,thumbnail_url,caption,permalink`,
-          undefined,
-          { timeoutMs: 15000, ambiguousOnError: false },
-        );
-        if (post?.media_url || post?.thumbnail_url) {
-          resolved = {
-            id: mediaId,
-            mediaType: String(post.media_type || "IMAGE").toUpperCase(),
-            caption:
-              typeof post.caption === "string" && post.caption.trim()
-                ? post.caption.trim().slice(0, 300)
-                : undefined,
-            permalink: isInstagramPageUrl(post.permalink) ?? undefined,
-            hasThumbnail: !!trustedInstagramCdnUrl(post.thumbnail_url),
-          };
+        } else if (externalUrl) {
+          const sc = extractInstagramShortcode(externalUrl);
+          if (sc) {
+            resolved =
+              (await this.lookupOwnMediaByShortcode(sc)) ??
+              (await this.opts.lookupSiblingMedia?.(sc));
+          }
         }
-      } else if (externalUrl) {
-        const sc = extractInstagramShortcode(externalUrl);
-        if (sc) {
-          await this.refreshOwnMediaCache();
-          resolved = this.ownMediaCache?.byShortcode.get(sc);
-        }
-      }
-      if (!resolved || this.closed) return;
-      const row = this.store.db
-        .prepare("SELECT attachments FROM messages WHERE id=? AND conversation_id=?")
-        .get(messageId, conversationId) as { attachments: string } | undefined;
-      if (!row) return;
-      const list = JSON.parse(row.attachments) as any[];
-      const share = list[0];
-      if (!share || share.kind !== "share") return;
-      const mediaKind: "image" | "video" =
-        resolved.mediaType === "VIDEO" ? "video" : "image";
-      const proxyBase = `/api/instagram/media/${messageId}/0`;
-      const updated = {
-        ...share,
-        mediaKind,
-        mediaUrl: proxyBase,
-        ...(mediaKind === "video" && resolved.hasThumbnail
-          ? { previewUrl: `${proxyBase}?poster=1` }
-          : mediaKind === "image"
-            ? { previewUrl: proxyBase }
+        if (!resolved || this.closed) return;
+        const row = this.store.db
+          .prepare("SELECT attachments FROM messages WHERE id=? AND conversation_id=?")
+          .get(messageId, conversationId) as { attachments: string } | undefined;
+        if (!row) return;
+        const list = JSON.parse(row.attachments) as any[];
+        const share = list[0];
+        if (!share || share.kind !== "share" || share.mediaUrl) return;
+        const mediaKind: "image" | "video" =
+          resolved.mediaType === "VIDEO" ? "video" : "image";
+        const proxyBase = `/api/instagram/media/${messageId}/0`;
+        const updated = {
+          ...share,
+          mediaKind,
+          mediaUrl: proxyBase,
+          ...(mediaKind === "video" && resolved.hasThumbnail
+            ? { previewUrl: `${proxyBase}?poster=1` }
+            : mediaKind === "image"
+              ? { previewUrl: proxyBase }
+              : {}),
+          ...(!share.title && resolved.caption ? { title: resolved.caption } : {}),
+          ...(resolved.permalink && !share.externalUrl
+            ? { externalUrl: resolved.permalink }
             : {}),
-        ...(!share.title && resolved.caption ? { title: resolved.caption } : {}),
-        ...(resolved.permalink && !share.externalUrl
-          ? { externalUrl: resolved.permalink }
-          : {}),
-      };
-      this.store.db.transaction(() => {
-        this.store.db
-          .prepare(
-            `INSERT INTO instagram_media_sources(message_id,media_index,kind,url,media_id)
-             VALUES(?,0,?,NULL,?) ON CONFLICT(message_id,media_index) DO UPDATE SET
-             kind=excluded.kind,media_id=excluded.media_id`,
-          )
-          .run(messageId, mediaKind, resolved!.id);
-        this.store.db
-          .prepare("UPDATE messages SET attachments=? WHERE id=?")
-          .run(JSON.stringify([updated, ...list.slice(1)]), messageId);
-      })();
-      this.store.publishMessage(messageId, conversationId);
-    } catch (error) {
-      console.warn(
-        "instagram_share_enrich_failed",
-        JSON.stringify({
-          account: this.accountId,
-          messageId,
-          error: error instanceof Error ? error.message.slice(0, 160) : "unknown",
-        }),
-      );
-    }
+        };
+        this.store.db.transaction(() => {
+          this.store.db
+            .prepare(
+              `INSERT INTO instagram_media_sources(message_id,media_index,kind,url,media_id)
+               VALUES(?,0,?,NULL,?) ON CONFLICT(message_id,media_index) DO UPDATE SET
+               kind=excluded.kind,media_id=excluded.media_id`,
+            )
+            .run(messageId, mediaKind, resolved!.id);
+          this.store.db
+            .prepare("UPDATE messages SET attachments=? WHERE id=?")
+            .run(JSON.stringify([updated, ...list.slice(1)]), messageId);
+        })();
+        this.store.publishMessage(messageId, conversationId);
+      } catch (error) {
+        console.warn(
+          "instagram_share_enrich_failed",
+          JSON.stringify({
+            account: this.accountId,
+            messageId,
+            error: error instanceof Error ? error.message.slice(0, 160) : "unknown",
+          }),
+        );
+      }
+    })().finally(() => {
+      if (this.enrichInFlight.get(messageId) === task)
+        this.enrichInFlight.delete(messageId);
+    });
+    this.enrichInFlight.set(messageId, task);
+    return task;
   }
   constructor(
     private store: Store,
