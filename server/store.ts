@@ -313,6 +313,7 @@ export class Store {
     options: {
       replyToId?: string;
       uploadId?: string;
+      videoUploadId?: string;
       archiveJobId?: string;
       preserveDraft?: boolean;
     } = {},
@@ -355,6 +356,23 @@ export class Store {
         : undefined;
       if (options.uploadId && !upload)
         throw new HttpError("Вложение не принадлежит этому диалогу.");
+      const videoUpload = options.videoUploadId
+        ? (this.db
+            .prepare(
+              "SELECT id,name,mime,size,duration FROM video_uploads WHERE id=? AND conversation_id=?",
+            )
+            .get(options.videoUploadId, id) as
+            | {
+                id: string;
+                name: string;
+                mime: string;
+                size: number;
+                duration: number;
+              }
+            | undefined)
+        : undefined;
+      if (options.videoUploadId && !videoUpload)
+        throw new HttpError("Видео не принадлежит этому диалогу.");
       const archive = options.archiveJobId
         ? (this.db
             .prepare(
@@ -388,17 +406,30 @@ export class Store {
                     duration: archive.duration,
                   },
                 ]
-              : upload
+              : videoUpload
                 ? [
                     {
-                      kind: "image",
-                      url: "/api/uploads/" + upload.id,
-                      name: upload.name,
-                      mime: upload.mime,
-                      size: upload.size,
+                      kind: "video",
+                      url: "/api/video-uploads/" + videoUpload.id,
+                      name: videoUpload.name,
+                      mime: videoUpload.mime,
+                      size: videoUpload.size,
+                      ...(videoUpload.duration
+                        ? { duration: videoUpload.duration }
+                        : {}),
                     },
                   ]
-                : [],
+                : upload
+                  ? [
+                      {
+                        kind: "image",
+                        url: "/api/uploads/" + upload.id,
+                        name: upload.name,
+                        mime: upload.mime,
+                        size: upload.size,
+                      },
+                    ]
+                  : [],
           ),
           mid,
         );

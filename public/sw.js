@@ -1,5 +1,5 @@
 /* App-shell caching only: authenticated /api/* data must never enter Cache Storage. */
-const SHELL_CACHE = "jorik-shell-v8";
+const SHELL_CACHE = "jorik-shell-v9";
 const SHELL_URLS = [
   "/",
   "/manifest.webmanifest",

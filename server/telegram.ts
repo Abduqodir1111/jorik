@@ -1,6 +1,8 @@
 import { createSemaphore } from "./semaphore.js";
 import { HttpError } from "./http-error.js";
 import { sendTelegramArchive } from "./telegram-archive-media.js";
+import { uploadArchiveTelegram } from "./archive-telegram-upload.js";
+import { MAX_TELEGRAM_VIDEO_BYTES } from "../shared/video.js";
 import { gunzipSync } from "node:zlib";
 import {
   richMedia,
@@ -1663,7 +1665,122 @@ export class TelegramIntegration {
           });
         }
         if (m.attachments.length) {
-          const id = m.attachments[0].url.split("/").at(-1);
+          const att = m.attachments[0];
+          const id = att.url.split("/").at(-1);
+          if (att.kind === "video" && att.url.startsWith("/api/video-uploads/")) {
+            const videoRow = this.store.db
+              .prepare(
+                "SELECT name,mime,file_path,size,duration,width,height FROM video_uploads WHERE id=? AND conversation_id=?",
+              )
+              .get(id, m.conversationId) as
+              | {
+                  name: string;
+                  mime: string;
+                  file_path: string;
+                  size: number;
+                  duration: number;
+                  width: number;
+                  height: number;
+                }
+              | undefined;
+            if (!videoRow)
+              throw new SendFailure("Видеофайл для отправки не найден.");
+            const uploadStartedAt = Date.now();
+            let uploaded: Api.InputFile | Api.InputFileBig;
+            try {
+              uploaded = await uploadArchiveTelegram(
+                this.client!,
+                videoRow.file_path,
+                videoRow.size,
+                undefined,
+                {
+                  maxBytes: MAX_TELEGRAM_VIDEO_BYTES,
+                  fileName: videoRow.name,
+                },
+              );
+            } catch (error) {
+              const errMsg =
+                error instanceof Error ? error.message : String(error);
+              console.warn(
+                "telegram_video_upload_failed",
+                JSON.stringify({
+                  account: this.accountId,
+                  messageId: m.id,
+                  size: videoRow.size,
+                  mime: videoRow.mime,
+                  elapsedMs: Date.now() - uploadStartedAt,
+                  error: errMsg.slice(0, 240),
+                }),
+              );
+              throw new SendFailure(
+                /время ожидания/i.test(errMsg)
+                  ? "Превышено время ожидания загрузки видео в Telegram. Сообщение не отправлено."
+                  : "Не удалось загрузить видео в Telegram. Сообщение не отправлено.",
+              );
+            }
+            const result = await this.client!.invoke(
+              new Api.messages.SendMedia({
+                peer: this.peer(conv.externalId),
+                randomId: bigInt(random),
+                message: m.text,
+                replyTo: target
+                  ? new Api.InputReplyToMessage({ replyToMsgId: Number(target) })
+                  : undefined,
+                media: new Api.InputMediaUploadedDocument({
+                  file: uploaded,
+                  mimeType: videoRow.mime,
+                  attributes: [
+                    new Api.DocumentAttributeFilename({
+                      fileName: videoRow.name,
+                    }),
+                    new Api.DocumentAttributeVideo({
+                      duration: Math.round(videoRow.duration || 0),
+                      w: videoRow.width || 0,
+                      h: videoRow.height || 0,
+                      supportsStreaming: true,
+                    }),
+                  ],
+                }),
+              }),
+            );
+            let sentId: string | undefined;
+            if (result instanceof Api.UpdateShortSentMessage)
+              sentId = String(result.id);
+            else if (
+              result instanceof Api.Updates ||
+              result instanceof Api.UpdatesCombined
+            ) {
+              for (const u of result.updates) {
+                if (
+                  u instanceof Api.UpdateMessageID &&
+                  u.randomId?.toString() === random
+                )
+                  sentId = String(u.id);
+              }
+            }
+            if (!sentId) {
+              const saved = this.store.db
+                .prepare("SELECT external_id FROM messages WHERE id=?")
+                .get(m.id) as { external_id: string | null };
+              sentId = saved.external_id ?? undefined;
+            }
+            if (!sentId)
+              throw new SendFailure(
+                "Telegram не вернул подтверждение отправки видео. Проверьте чат перед повтором.",
+                true,
+              );
+            console.info(
+              "telegram_video_sent",
+              JSON.stringify({
+                account: this.accountId,
+                messageId: m.id,
+                size: videoRow.size,
+                mime: videoRow.mime,
+                elapsedMs: Date.now() - uploadStartedAt,
+              }),
+            );
+            return { externalId: sentId };
+          }
           const upload = this.store.db
             .prepare(
               "SELECT name,bytes FROM uploads WHERE id=? AND conversation_id=?",

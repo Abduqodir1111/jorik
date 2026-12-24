@@ -3,6 +3,12 @@ import NavRail, { type NavPage } from "./NavRail";
 import { api } from "./api";
 import type { InboxSync } from "../shared/inbox-sync";
 import { compatibleImage } from "./image-upload";
+import { uploadVideoFile } from "./video-upload";
+import {
+  isSupportedVideoFile,
+  maxVideoBytesForPlatform,
+  maxVideoMegabytesForPlatform,
+} from "../shared/video";
 import { replyPreview } from "./message-content";
 import { InboxSyncClient } from "./inbox-sync";
 import {
@@ -150,8 +156,19 @@ export default function App() {
     Record<string, Message | undefined>
   >({});
   const [uploads, setUploads] = useState<
-    Record<string, { id: string; name: string } | undefined>
+    Record<
+      string,
+      { id: string; name: string; kind: "image" | "video"; size?: number } | undefined
+    >
   >({});
+  const [uploadProgress, setUploadProgress] = useState<{
+    conversationId: string;
+    name: string;
+    percent: number;
+    loaded: number;
+    total: number;
+  } | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const [uploading, setUploading] = useState(false),
     [dragging, setDragging] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false),
@@ -958,7 +975,11 @@ export default function App() {
     const replyTarget = override === undefined ? replyTargets[c.id] : undefined;
     if (!content.trim() && !attachment) return;
     if (attachment && a.platform === "instagram" && content.trim()) {
-      setError("В Instagram отправьте фото и текст отдельными сообщениями.");
+      setError(
+        attachment.kind === "video"
+          ? "В Instagram отправьте видео и текст отдельными сообщениями."
+          : "В Instagram отправьте фото и текст отдельными сообщениями.",
+      );
       return;
     }
     inputRef.current?.focus({ preventScroll: true });
@@ -982,7 +1003,8 @@ export default function App() {
       await api(`/conversations/${id}/messages`, "POST", {
         text,
         key: pending.current.key,
-        uploadId: attachment?.id,
+        uploadId: attachment?.kind === "image" ? attachment.id : undefined,
+        videoUploadId: attachment?.kind === "video" ? attachment.id : undefined,
         replyToId: replyTarget?.id,
         preserveDraft: override !== undefined,
       });
@@ -1036,15 +1058,71 @@ export default function App() {
     }
   }
   async function attach(file?: File) {
-    if (!file || !c || uploading) return;
-    if (
-      !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-      file.size > 8 * 1024 * 1024
-    ) {
-      setError("Выберите изображение JPG, PNG или WebP размером до 8 МБ.");
+    if (!file || !c || !a || uploading) return;
+    const isImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
+    const isVideo =
+      file.type.startsWith("video/") || isSupportedVideoFile(file.name, file.type);
+    if (!isImage && !isVideo) {
+      setError(
+        "Выберите фото (JPG, PNG, WebP до 8 МБ) или видео (MP4, MOV, WebM).",
+      );
       return;
     }
     const id = c.id;
+    if (isVideo) {
+      if (!isSupportedVideoFile(file.name, file.type)) {
+        setError(
+          "Формат видео не поддерживается. Выберите MP4, MOV или WebM.",
+        );
+        return;
+      }
+      const maxBytes = maxVideoBytesForPlatform(a.platform);
+      const maxMb = maxVideoMegabytesForPlatform(a.platform);
+      if (file.size > maxBytes) {
+        setError(
+          `Видео слишком большое для ${a.platform === "instagram" ? "Instagram" : "Telegram"} (максимум ${maxMb} МБ).`,
+        );
+        return;
+      }
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+      setUploading(true);
+      setUploadProgress({
+        conversationId: id,
+        name: file.name || "Видео",
+        percent: 0,
+        loaded: 0,
+        total: file.size,
+      });
+      try {
+        const saved = await uploadVideoFile({
+          conversationId: id,
+          file,
+          signal: controller.signal,
+          onProgress: (p) =>
+            setUploadProgress({
+              conversationId: id,
+              name: file.name || "Видео",
+              ...p,
+            }),
+        });
+        setUploads((old) => ({
+          ...old,
+          [id]: { id: saved.id, name: saved.name, kind: "video", size: saved.size },
+        }));
+      } catch (e) {
+        if (!(e instanceof DOMException && e.name === "AbortError")) report(e);
+      } finally {
+        if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
+        setUploadProgress(null);
+        setUploading(false);
+      }
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setError("Выберите изображение JPG, PNG или WebP размером до 8 МБ.");
+      return;
+    }
     setUploading(true);
     try {
       const prepared = await compatibleImage(file);
@@ -1064,7 +1142,10 @@ export default function App() {
           data,
         },
       );
-      setUploads((old) => ({ ...old, [id]: saved }));
+      setUploads((old) => ({
+        ...old,
+        [id]: { ...saved, kind: "image" },
+      }));
     } catch (e) {
       report(e);
     } finally {
@@ -1703,15 +1784,48 @@ export default function App() {
                       </button>
                     </div>
                   )}
+                  {uploadProgress && uploadProgress.conversationId === c.id && (
+                    <div className="reply-strip is-upload-progress" role="status" aria-live="polite">
+                      <div className="upload-progress-body">
+                        <span>
+                          Загрузка видео: {uploadProgress.name} · {uploadProgress.percent}% (
+                          {(uploadProgress.loaded / (1024 * 1024)).toFixed(1)} /{" "}
+                          {(uploadProgress.total / (1024 * 1024)).toFixed(1)} МБ)
+                        </span>
+                        <div className="upload-progress-track">
+                          <span style={{ width: `${uploadProgress.percent}%` }} />
+                        </div>
+                      </div>
+                      <button
+                        aria-label="Отменить загрузку видео"
+                        onClick={() => uploadAbortRef.current?.abort()}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  )}
                   {uploads[c.id] && !editing && (
                     <div className="reply-strip">
-                      <img
-                        src={"/api/uploads/" + uploads[c.id]?.id}
-                        alt="Изображение для отправки"
-                      />
-                      <span>{uploads[c.id]?.name}</span>
+                      {uploads[c.id]?.kind === "video" ? (
+                        <Upload size={18} />
+                      ) : (
+                        <img
+                          src={"/api/uploads/" + uploads[c.id]?.id}
+                          alt="Изображение для отправки"
+                        />
+                      )}
+                      <span>
+                        {uploads[c.id]?.name}
+                        {uploads[c.id]?.kind === "video" && uploads[c.id]?.size
+                          ? ` (${((uploads[c.id]!.size! / (1024 * 1024))).toFixed(1)} МБ)`
+                          : ""}
+                      </span>
                       <button
-                        aria-label="Убрать изображение"
+                        aria-label={
+                          uploads[c.id]?.kind === "video"
+                            ? "Убрать видео"
+                            : "Убрать изображение"
+                        }
                         onClick={() =>
                           setUploads((old) => ({ ...old, [c.id]: undefined }))
                         }
@@ -1825,7 +1939,7 @@ export default function App() {
                       <input
                         ref={fileInput}
                         type="file"
-                        accept="image/jpeg,image/png,image/webp"
+                        accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/x-m4v,video/webm,.mov,.mp4,.m4v,.webm"
                         hidden
                         onChange={(e) => {
                           void attach(e.target.files?.[0]);
@@ -1834,12 +1948,16 @@ export default function App() {
                       />
                       <button
                         className="attachment-note"
-                        aria-label="Прикрепить изображение"
+                        aria-label="Прикрепить фото или видео"
                         disabled={uploading || sending || !!editing}
                         onClick={() => fileInput.current?.click()}
                       >
                         <Paperclip size={18} />
-                        {uploading ? "Загрузка…" : "Фото"}
+                        {uploading
+                          ? uploadProgress
+                            ? `${uploadProgress.percent}%`
+                            : "Загрузка…"
+                          : "Медиа"}
                       </button>
                       <button
                         className="send"

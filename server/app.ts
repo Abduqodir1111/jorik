@@ -3,6 +3,10 @@ import { registerEventRoutes } from "./routes/events.js";
 import { HttpError } from "./http-error.js";
 import { queueWorker } from "./queue-worker.js";
 import { cleanupDraftUploads, maintainDatabase } from "./maintenance.js";
+import {
+  cleanupVideoUploads,
+  registerVideoUploadRoutes,
+} from "./video-uploads.js";
 import { InboxSnapshots } from "./inbox-sync.js";
 import type { InboxState } from "../shared/inbox-sync.js";
 import compress from "@fastify/compress";
@@ -848,12 +852,15 @@ export async function createApp(opts: {
           replyToId: z.string().uuid().optional(),
           preserveDraft: z.boolean().optional(),
           uploadId: z.string().uuid().optional(),
+          videoUploadId: z.string().uuid().optional(),
           key: z.string().uuid(),
         })
         .strict()
         .parse(req.body);
-      if (!b.text && !b.uploadId)
-        throw new HttpError("Добавьте текст или изображение.");
+      if (b.uploadId && b.videoUploadId)
+        throw new HttpError("Нельзя отправить фото и видео в одном сообщении.");
+      if (!b.text && !b.uploadId && !b.videoUploadId)
+        throw new HttpError("Добавьте текст, фото или видео.");
       const id = store.enqueue(req.params.id, b.text, b.key, b);
       publish();
       return { id };
@@ -961,6 +968,7 @@ export async function createApp(opts: {
         .send(row.bytes);
     },
   );
+  registerVideoUploadRoutes(app, db, store, opts.dataDir);
   app.put("/api/settings", async (req) => {
     const { ownerName } = z
       .object({ ownerName: z.string().trim().min(1).max(80) })
@@ -1077,6 +1085,11 @@ export async function createApp(opts: {
           },
         );
   store.queueChanged = () => messageWorker?.kick();
+  if (opts.worker !== false) {
+    void cleanupVideoUploads(db, opts.dataDir).catch(() => {
+      console.warn("Initial video upload cleanup failed");
+    });
+  }
   const draftCleanup =
     opts.worker === false
       ? undefined
@@ -1086,6 +1099,9 @@ export async function createApp(opts: {
           } catch {
             console.warn("Draft upload cleanup failed");
           }
+          void cleanupVideoUploads(db, opts.dataDir).catch(() => {
+            console.warn("Video upload cleanup failed");
+          });
         }, 3600000);
   const maintenance =
     opts.worker === false

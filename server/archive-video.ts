@@ -363,7 +363,8 @@ export class ArchiveVideo {
       this.progress(100);
       return cached;
     } catch {}
-    await this.waitForMemory(80, 48);
+    await this.waitForMemory(64, 24);
+    const convertStartedAt = Date.now();
     const meta = await this.probe(e.path);
     const canRemux =
       meta.codec === "h264" &&
@@ -394,7 +395,7 @@ export class ArchiveVideo {
         throw new Error(
           "Кэш занят используемыми видео. Повторите после завершения отправок.",
         );
-      await this.waitForMemory(canRemux ? 96 : 180, canRemux ? 64 : 160);
+      await this.waitForMemory(canRemux ? 64 : 112, canRemux ? 32 : 80);
       const disk = await fs.statfs(this.cacheDir);
       if (disk.bavail * disk.bsize < 256 * 1024 * 1024)
         throw new Error("Недостаточно места для подготовки видео.");
@@ -521,8 +522,32 @@ export class ArchiveVideo {
       await fs.rename(temp, file);
       const prepared = await result();
       this.progress(100);
+      console.info(
+        "archive_video_prepared",
+        JSON.stringify({
+          id,
+          canRemux,
+          codec: meta.codec,
+          transfer: meta.transfer,
+          sourceSize: e.stat.size,
+          outputSize: prepared.size,
+          duration: prepared.duration,
+          elapsedMs: Date.now() - convertStartedAt,
+        }),
+      );
       return prepared;
     } catch (e) {
+      console.warn(
+        "archive_video_prepare_failed",
+        JSON.stringify({
+          id,
+          canRemux,
+          codec: meta.codec,
+          transfer: meta.transfer,
+          elapsedMs: Date.now() - convertStartedAt,
+          error: e instanceof Error ? e.message : "unknown",
+        }),
+      );
       if (e instanceof Error && !("stderr" in e)) throw e;
       throw new Error(
         "Не удалось подготовить видео. Проверьте формат, ffmpeg и доступную память.",

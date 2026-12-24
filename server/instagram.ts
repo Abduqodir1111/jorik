@@ -1,5 +1,6 @@
 import { HttpError } from "./http-error.js";
 import { createReadStream } from "node:fs";
+import { MAX_INSTAGRAM_VIDEO_BYTES } from "../shared/video.js";
 import { recoveryDelay, logRecovery } from "./integration-recovery.js";
 import { reconcileInstagramMessage } from "./instagram-message-key.js";
 import { Readable } from "node:stream";
@@ -1218,6 +1219,155 @@ export class InstagramIntegration {
     if (!peer) throw new SendFailure("Получатель Instagram не найден.");
     return peer.recipient_id;
   }
+  private async uploadVideoAttachment(opts: {
+    filePath: string;
+    size: number;
+    fileName: string;
+    mime: string;
+    messageId?: string;
+    reportProgress?: boolean;
+  }): Promise<string> {
+    const startedAt = Date.now();
+    if (opts.size <= 0 || opts.size > MAX_INSTAGRAM_VIDEO_BYTES) {
+      throw new SendFailure("Видео превышает лимит Instagram (25 МБ).");
+    }
+    const boundary = "jorik-" + randomUUID();
+    const safeName = opts.fileName.replace(/["\r\n]/g, "_") || "video.mp4";
+    const fields = {
+      platform: "instagram",
+      message: JSON.stringify({
+        attachment: { type: "video", payload: { is_reusable: true } },
+      }),
+    };
+    const prefix =
+      Object.entries(fields)
+        .map(
+          ([key, value]) =>
+            `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`,
+        )
+        .join("") +
+      `--${boundary}\r\nContent-Disposition: form-data; name="filedata"; filename="${safeName}"\r\nContent-Type: ${opts.mime}\r\n\r\n`;
+    const suffix = `\r\n--${boundary}--\r\n`;
+    const file = createReadStream(opts.filePath);
+    if (opts.reportProgress && opts.messageId) {
+      this.store.reportArchiveProgress(opts.messageId, {
+        phase: "uploading",
+        percent: 0,
+        bytesSent: 0,
+        totalBytes: opts.size,
+      });
+    }
+    const reportProgress = this.store.reportArchiveProgress;
+    async function* body() {
+      yield prefix;
+      let bytes = 0;
+      for await (const chunk of file) {
+        yield chunk;
+        bytes += chunk.length;
+        if (opts.reportProgress && opts.messageId) {
+          reportProgress(opts.messageId, {
+            phase: "uploading",
+            percent: Math.floor((bytes / opts.size) * 100),
+            bytesSent: bytes,
+            totalBytes: opts.size,
+          });
+        }
+      }
+      yield suffix;
+      if (opts.reportProgress && opts.messageId) {
+        reportProgress(opts.messageId, { phase: "confirming", percent: null });
+      }
+    }
+    try {
+      const response = await (this.opts.fetcher ?? fetch)(
+        `https://graph.facebook.com/v25.0/${this.pageId}/message_attachments`,
+        {
+          method: "POST",
+          redirect: "error",
+          headers: {
+            Authorization: "Bearer " + this.opts.token,
+            "Content-Type": "multipart/form-data; boundary=" + boundary,
+            "Content-Length": String(
+              Buffer.byteLength(prefix) + opts.size + Buffer.byteLength(suffix),
+            ),
+          },
+          body: body(),
+          duplex: "half",
+          signal: AbortSignal.any([
+            this.controller.signal,
+            AbortSignal.timeout(180000),
+          ]),
+        } as unknown as RequestInit,
+      );
+      let data: any = null;
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
+      }
+      if (!response.ok || !data?.attachment_id) {
+        const code = data?.error?.code;
+        const subcode = data?.error?.error_subcode;
+        const graphMessage =
+          typeof data?.error?.message === "string"
+            ? data.error.message.slice(0, 300)
+            : undefined;
+        console.warn(
+          "instagram_video_upload_rejected",
+          JSON.stringify({
+            account: this.accountId,
+            messageId: opts.messageId,
+            size: opts.size,
+            mime: opts.mime,
+            status: response.status,
+            code,
+            error_subcode: subcode,
+            message: graphMessage,
+            elapsedMs: Date.now() - startedAt,
+          }),
+        );
+        throw new SendFailure(
+          code || subcode
+            ? `Instagram отклонил видео (код ${Number(code) || response.status}${subcode ? `, подкод ${subcode}` : ""}). Сообщение не отправлено.`
+            : "Не удалось загрузить видео в Instagram. Сообщение не отправлено.",
+        );
+      }
+      console.info(
+        "instagram_video_upload_ok",
+        JSON.stringify({
+          account: this.accountId,
+          messageId: opts.messageId,
+          size: opts.size,
+          mime: opts.mime,
+          elapsedMs: Date.now() - startedAt,
+        }),
+      );
+      return String(data.attachment_id);
+    } catch (error) {
+      if (error instanceof SendFailure) throw error;
+      const errName = error instanceof Error ? error.name : "unknown";
+      const errMsg = error instanceof Error ? error.message : String(error);
+      console.warn(
+        "instagram_video_upload_failed",
+        JSON.stringify({
+          account: this.accountId,
+          messageId: opts.messageId,
+          size: opts.size,
+          mime: opts.mime,
+          elapsedMs: Date.now() - startedAt,
+          errorName: errName,
+          error: errMsg.slice(0, 240),
+        }),
+      );
+      throw new SendFailure(
+        errName === "TimeoutError"
+          ? "Превышено время ожидания загрузки видео в Instagram. Сообщение не отправлено."
+          : "Не удалось загрузить видео в Instagram. Сообщение не отправлено.",
+      );
+    } finally {
+      file.destroy();
+    }
+  }
   adapter: Adapter = {
     capabilities: {
       text: true,
@@ -1274,124 +1424,89 @@ export class InstagramIntegration {
         .get(m.id, m.conversationId) as
         { file: string; size: number } | undefined;
       if (archive) {
-        const boundary = "jorik-" + randomUUID();
-        const fields = {
-          platform: "instagram",
-          message: JSON.stringify({
-            attachment: { type: "video", payload: { is_reusable: true } },
-          }),
-        };
-        const prefix =
-          Object.entries(fields)
-            .map(
-              ([key, value]) =>
-                `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`,
-            )
-            .join("") +
-          `--${boundary}\r\nContent-Disposition: form-data; name="filedata"; filename="review.mp4"\r\nContent-Type: video/mp4\r\n\r\n`;
-        const suffix = `\r\n--${boundary}--\r\n`;
-        const file = createReadStream(archive.file);
-        this.store.reportArchiveProgress(m.id, {
-          phase: "uploading",
-          percent: 0,
-          bytesSent: 0,
-          totalBytes: archive.size,
+        const attachmentId = await this.uploadVideoAttachment({
+          filePath: archive.file,
+          size: archive.size,
+          fileName: "review.mp4",
+          mime: "video/mp4",
+          messageId: m.id,
+          reportProgress: true,
         });
-        const reportProgress = this.store.reportArchiveProgress;
-        async function* body() {
-          yield prefix;
-          let bytes = 0;
-          for await (const chunk of file) {
-            yield chunk;
-            bytes += chunk.length;
-            reportProgress(m.id, {
-              phase: "uploading",
-              percent: Math.floor((bytes / archive!.size) * 100),
-              bytesSent: bytes,
-              totalBytes: archive!.size,
-            });
-          }
-          yield suffix;
-          reportProgress(m.id, { phase: "confirming", percent: null });
-        }
-        try {
-          const response = await (this.opts.fetcher ?? fetch)(
-            `https://graph.facebook.com/v25.0/${this.pageId}/message_attachments`,
-            {
-              method: "POST",
-              redirect: "error",
-              headers: {
-                Authorization: "Bearer " + this.opts.token,
-                "Content-Type": "multipart/form-data; boundary=" + boundary,
-                "Content-Length": String(
-                  Buffer.byteLength(prefix) +
-                    archive.size +
-                    Buffer.byteLength(suffix),
-                ),
-              },
-              body: body(),
-              duplex: "half",
-              signal: AbortSignal.any([
-                this.controller.signal,
-                AbortSignal.timeout(120000),
-              ]),
-            } as unknown as RequestInit,
-          );
-          const data = (await response.json()) as any;
-          if (!response.ok || !data.attachment_id)
-            throw new HttpError("Upload rejected");
+        message = {
+          attachment: {
+            type: "video",
+            payload: { attachment_id: attachmentId },
+          },
+        };
+      }
+      if (m.attachments.length && !archive) {
+        const att = m.attachments[0];
+        const id = att.url.split("/").at(-1);
+        if (att.kind === "video" && att.url.startsWith("/api/video-uploads/")) {
+          if (m.text)
+            throw new SendFailure(
+              "В Instagram отправьте видео и текст отдельными сообщениями.",
+            );
+          const videoRow = this.store.db
+            .prepare(
+              "SELECT name,mime,file_path,size FROM video_uploads WHERE id=? AND conversation_id=?",
+            )
+            .get(id, m.conversationId) as
+            | { name: string; mime: string; file_path: string; size: number }
+            | undefined;
+          if (!videoRow) throw new SendFailure("Видеофайл не найден.");
+          const attachmentId = await this.uploadVideoAttachment({
+            filePath: videoRow.file_path,
+            size: videoRow.size,
+            fileName: videoRow.name,
+            mime: videoRow.mime,
+            messageId: m.id,
+            reportProgress: false,
+          });
           message = {
             attachment: {
               type: "video",
-              payload: { attachment_id: data.attachment_id },
+              payload: { attachment_id: attachmentId },
             },
           };
-        } catch {
-          throw new SendFailure(
-            "Не удалось загрузить видео в Instagram. Сообщение не отправлено.",
+        } else {
+          if (m.text)
+            throw new SendFailure(
+              "В Instagram отправьте фото и текст отдельными сообщениями.",
+            );
+          const upload = this.store.db
+            .prepare(
+              "SELECT name,mime,bytes FROM uploads WHERE id=? AND conversation_id=?",
+            )
+            .get(id, m.conversationId) as
+            { name: string; mime: string; bytes: Buffer } | undefined;
+          if (!upload) throw new SendFailure("Файл не найден.");
+          const form = new FormData();
+          form.set("platform", "instagram");
+          form.set(
+            "message",
+            JSON.stringify({
+              attachment: { type: "image", payload: { is_reusable: true } },
+            }),
           );
-        } finally {
-          file.destroy();
+          form.set(
+            "filedata",
+            new Blob([new Uint8Array(upload.bytes)], { type: upload.mime }),
+            upload.name,
+          );
+          const uploaded = await this.request(
+            `${this.pageId}/message_attachments`,
+            form,
+          );
+          if (!uploaded.attachment_id)
+            throw new SendFailure("Instagram не подтвердил загрузку файла.");
+          message = {
+            attachment: {
+              type: "image",
+              payload: { attachment_id: uploaded.attachment_id },
+            },
+          };
         }
-      }
-      if (m.attachments.length && !archive) {
-        if (m.text)
-          throw new SendFailure(
-            "В Instagram отправьте фото и текст отдельными сообщениями.",
-          );
-        const id = m.attachments[0].url.split("/").at(-1);
-        const upload = this.store.db
-          .prepare(
-            "SELECT name,mime,bytes FROM uploads WHERE id=? AND conversation_id=?",
-          )
-          .get(id, m.conversationId) as
-          { name: string; mime: string; bytes: Buffer } | undefined;
-        if (!upload) throw new SendFailure("Файл не найден.");
-        const form = new FormData();
-        form.set("platform", "instagram");
-        form.set(
-          "message",
-          JSON.stringify({
-            attachment: { type: "image", payload: { is_reusable: true } },
-          }),
-        );
-        form.set(
-          "filedata",
-          new Blob([new Uint8Array(upload.bytes)], { type: upload.mime }),
-          upload.name,
-        );
-        const uploaded = await this.request(
-          `${this.pageId}/message_attachments`,
-          form,
-        );
-        if (!uploaded.attachment_id)
-          throw new SendFailure("Instagram не подтвердил загрузку файла.");
-        message = {
-          attachment: {
-            type: "image",
-            payload: { attachment_id: uploaded.attachment_id },
-          },
-        };
       }
       const payload = {
         recipient: { id: this.recipient(m) },

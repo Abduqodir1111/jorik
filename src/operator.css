@@ -931,3 +931,22 @@ small,
 }
 
 .reply-strip.is-quote { border-left: 3px solid var(--accent); }
+.reply-strip.is-upload-progress .upload-progress-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+.reply-strip .upload-progress-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border, rgba(128, 128, 128, 0.2));
+  overflow: hidden;
+}
+.reply-strip .upload-progress-track > span {
+  display: block;
+  height: 100%;
+  background: var(--accent, #286a90);
+  transition: width 150ms ease-out;
+}

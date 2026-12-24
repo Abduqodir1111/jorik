@@ -278,6 +278,7 @@ export async function sendTelegramArchive(options: {
   }
   let v = archive;
   let uploaded: Api.InputFile | Api.InputFileBig;
+  const uploadStartedAt = Date.now();
   try {
     // A remote cache hit may have skipped preparation even if local cache was
     // evicted. Prepare lazily ONLY after Telegram explicitly rejects reuse.
@@ -306,9 +307,31 @@ export async function sendTelegramArchive(options: {
           totalBytes: total,
         }),
     );
-  } catch {
+    console.info(
+      "telegram_archive_video_uploaded",
+      JSON.stringify({
+        account,
+        messageId,
+        size: v.size,
+        elapsedMs: Date.now() - uploadStartedAt,
+      }),
+    );
+  } catch (error) {
+    const errMsg = error instanceof Error ? error.message : String(error);
+    console.warn(
+      "telegram_archive_video_upload_failed",
+      JSON.stringify({
+        account,
+        messageId,
+        size: v.size,
+        elapsedMs: Date.now() - uploadStartedAt,
+        error: errMsg.slice(0, 240),
+      }),
+    );
     throw new SendFailure(
-      "Не удалось загрузить видео в Telegram. Сообщение не отправлено.",
+      /время ожидания/i.test(errMsg)
+        ? "Превышено время ожидания загрузки видео в Telegram. Сообщение не отправлено."
+        : "Не удалось загрузить видео в Telegram. Сообщение не отправлено.",
     );
   }
   progress({ phase: "confirming", percent: null });
