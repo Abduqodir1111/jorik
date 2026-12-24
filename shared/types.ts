@@ -56,6 +56,8 @@ export interface Attachment {
   title?: string;
   externalUrl?: string;
   previewUrl?: string;
+  mediaUrl?: string;
+  mediaKind?: "image" | "video";
   shareType?: "post" | "reel" | "story" | "share";
   kind: "image" | "video" | "file" | "voice" | "sticker" | "location" | "share";
   url: string;

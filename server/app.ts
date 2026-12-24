@@ -612,7 +612,10 @@ export async function createApp(opts: {
         });
     },
   );
-  app.get<{ Params: { id: string; index: string } }>(
+  app.get<{
+    Params: { id: string; index: string };
+    Querystring: { poster?: string };
+  }>(
     "/api/instagram/media/:id/:index",
     async (req, reply) => {
       const row = db
@@ -625,6 +628,7 @@ export async function createApp(opts: {
         req.params.id,
         Number(req.params.index),
         req.headers.range,
+        req.query.poster === "1",
       );
       reply
         .code(media.status)

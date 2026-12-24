@@ -10,9 +10,11 @@ import {
   instagramMessageKey,
 } from "./instagram-message-key.js";
 import {
+  extractInstagramShortcode,
   instagramAttachments,
   instagramMedia,
   isInstagramPageUrl,
+  trustedInstagramCdnUrl,
   trustedInstagramMediaUrl,
   type InstagramMedia,
 } from "./instagram-media.js";
@@ -80,6 +82,167 @@ export class InstagramIntegration {
   }
   private cooldown = 0;
   private compactListing = false;
+  private ownMediaCache?: {
+    fetchedAt: number;
+    byShortcode: Map<
+      string,
+      {
+        id: string;
+        mediaType: string;
+        caption?: string;
+        permalink?: string;
+        hasThumbnail: boolean;
+      }
+    >;
+  };
+  private ownMediaFetch?: Promise<void>;
+  private async refreshOwnMediaCache() {
+    if (!this.igId || this.closed || Date.now() < this.cooldown) return;
+    if (
+      this.ownMediaCache &&
+      Date.now() - this.ownMediaCache.fetchedAt < 15 * 60 * 1000
+    )
+      return;
+    if (this.ownMediaFetch) return this.ownMediaFetch;
+    this.ownMediaFetch = (async () => {
+      try {
+        const res = await this.request(
+          `${encodeURIComponent(this.igId)}/media?fields=id,media_type,thumbnail_url,caption,permalink&limit=50`,
+          undefined,
+          { timeoutMs: 15000, ambiguousOnError: false },
+        );
+        const byShortcode = new Map<
+          string,
+          {
+            id: string;
+            mediaType: string;
+            caption?: string;
+            permalink?: string;
+            hasThumbnail: boolean;
+          }
+        >();
+        for (const item of Array.isArray(res?.data) ? res.data : []) {
+          if (typeof item?.id !== "string" || !/^\d{1,32}$/.test(item.id))
+            continue;
+          const sc = extractInstagramShortcode(item.permalink);
+          if (!sc) continue;
+          byShortcode.set(sc, {
+            id: item.id,
+            mediaType: String(item.media_type || "IMAGE").toUpperCase(),
+            caption:
+              typeof item.caption === "string" && item.caption.trim()
+                ? item.caption.trim().slice(0, 300)
+                : undefined,
+            permalink: isInstagramPageUrl(item.permalink) ?? undefined,
+            hasThumbnail: !!trustedInstagramCdnUrl(item.thumbnail_url),
+          });
+        }
+        this.ownMediaCache = { fetchedAt: Date.now(), byShortcode };
+      } catch (error) {
+        console.warn(
+          "instagram_own_media_cache_failed",
+          JSON.stringify({
+            account: this.accountId,
+            error: error instanceof Error ? error.message.slice(0, 160) : "unknown",
+          }),
+        );
+      } finally {
+        this.ownMediaFetch = undefined;
+      }
+    })();
+    return this.ownMediaFetch;
+  }
+  async enrichSharedMessage(
+    conversationId: string,
+    messageId: string,
+    externalUrl?: string,
+    mediaId?: string,
+  ) {
+    if (this.closed || !this.igId) return;
+    try {
+      let resolved:
+        | {
+            id: string;
+            mediaType: string;
+            caption?: string;
+            permalink?: string;
+            hasThumbnail: boolean;
+          }
+        | undefined;
+      if (mediaId && /^\d{1,32}$/.test(mediaId)) {
+        const post = await this.request(
+          `${mediaId}?fields=id,media_type,media_url,thumbnail_url,caption,permalink`,
+          undefined,
+          { timeoutMs: 15000, ambiguousOnError: false },
+        );
+        if (post?.media_url || post?.thumbnail_url) {
+          resolved = {
+            id: mediaId,
+            mediaType: String(post.media_type || "IMAGE").toUpperCase(),
+            caption:
+              typeof post.caption === "string" && post.caption.trim()
+                ? post.caption.trim().slice(0, 300)
+                : undefined,
+            permalink: isInstagramPageUrl(post.permalink) ?? undefined,
+            hasThumbnail: !!trustedInstagramCdnUrl(post.thumbnail_url),
+          };
+        }
+      } else if (externalUrl) {
+        const sc = extractInstagramShortcode(externalUrl);
+        if (sc) {
+          await this.refreshOwnMediaCache();
+          resolved = this.ownMediaCache?.byShortcode.get(sc);
+        }
+      }
+      if (!resolved || this.closed) return;
+      const row = this.store.db
+        .prepare("SELECT attachments FROM messages WHERE id=? AND conversation_id=?")
+        .get(messageId, conversationId) as { attachments: string } | undefined;
+      if (!row) return;
+      const list = JSON.parse(row.attachments) as any[];
+      const share = list[0];
+      if (!share || share.kind !== "share") return;
+      const mediaKind: "image" | "video" =
+        resolved.mediaType === "VIDEO" ? "video" : "image";
+      const proxyBase = `/api/instagram/media/${messageId}/0`;
+      const updated = {
+        ...share,
+        mediaKind,
+        mediaUrl: proxyBase,
+        ...(mediaKind === "video" && resolved.hasThumbnail
+          ? { previewUrl: `${proxyBase}?poster=1` }
+          : mediaKind === "image"
+            ? { previewUrl: proxyBase }
+            : {}),
+        ...(!share.title && resolved.caption ? { title: resolved.caption } : {}),
+        ...(resolved.permalink && !share.externalUrl
+          ? { externalUrl: resolved.permalink }
+          : {}),
+      };
+      this.store.db.transaction(() => {
+        this.store.db
+          .prepare(
+            `INSERT INTO instagram_media_sources(message_id,media_index,kind,url,media_id)
+             VALUES(?,0,?,NULL,?) ON CONFLICT(message_id,media_index) DO UPDATE SET
+             kind=excluded.kind,media_id=excluded.media_id`,
+          )
+          .run(messageId, mediaKind, resolved!.id);
+        this.store.db
+          .prepare("UPDATE messages SET attachments=? WHERE id=?")
+          .run(JSON.stringify([updated, ...list.slice(1)]), messageId);
+      })();
+      this.store.publishMessage(messageId, conversationId);
+    } catch (error) {
+      console.warn(
+        "instagram_share_enrich_failed",
+        JSON.stringify({
+          account: this.accountId,
+          messageId,
+          error: error instanceof Error ? error.message.slice(0, 160) : "unknown",
+        }),
+      );
+    }
+  }
   constructor(
     private store: Store,
     private opts: InstagramOptions,
@@ -328,6 +491,12 @@ export class InstagramIntegration {
     const peer = peers[0];
     const db = this.store.db;
     let incoming: { conversationId: string; messageId: string } | undefined;
+    const pendingShareEnrich: {
+      conversationId: string;
+      messageId: string;
+      externalUrl?: string;
+      mediaId?: string;
+    }[] = [];
     db.transaction(() => {
       const existing = db
         .prepare(
@@ -444,6 +613,22 @@ export class InstagramIntegration {
             saved.id,
             media.length,
           );
+          const shareItem = (m.attachments.data || []).find(
+            (item) => item?.share_data,
+          );
+          const shareAtt = media.find((a) => a.kind === "share");
+          if (
+            shareAtt &&
+            !shareAtt.mediaUrl &&
+            (shareAtt.externalUrl || shareItem?.share_data?.media_id)
+          ) {
+            pendingShareEnrich.push({
+              conversationId: id,
+              messageId: saved.id,
+              externalUrl: shareAtt.externalUrl,
+              mediaId: shareItem?.share_data?.media_id,
+            });
+          }
         }
         const read = db
           .prepare(
@@ -479,6 +664,14 @@ export class InstagramIntegration {
       if (thread.unread_count === 0) this.markInboxRead(id, date.toISOString());
     })();
     if (incoming) this.store.notifyIncoming(incoming);
+    for (const item of pendingShareEnrich) {
+      void this.enrichSharedMessage(
+        item.conversationId,
+        item.messageId,
+        item.externalUrl,
+        item.mediaId,
+      );
+    }
   }
   importRecent(recoverySince?: string) {
     if (this.archiveRunning) return this.archiveRunning;
@@ -906,6 +1099,17 @@ export class InstagramIntegration {
                       data: message.attachments.map((a: any): InstagramMedia => {
                         const type = String(a?.type || "").toLowerCase();
                         const payloadUrl = a?.payload?.url;
+                        const mediaId =
+                          typeof a?.payload?.reel_video_id === "string"
+                            ? a.payload.reel_video_id
+                            : typeof a?.payload?.ig_post_media_id === "string"
+                              ? a.payload.ig_post_media_id
+                              : undefined;
+                        const permalink =
+                          isInstagramPageUrl(a?.payload?.permalink) ??
+                          isInstagramPageUrl(payloadUrl) ??
+                          undefined;
+                        const cdnUrl = trustedInstagramCdnUrl(payloadUrl);
                         const title =
                           typeof a?.payload?.title === "string"
                             ? a.payload.title
@@ -935,27 +1139,27 @@ export class InstagramIntegration {
                         ) {
                           return {
                             share_data: {
-                              url: payloadUrl,
+                              url: permalink,
                               title,
-                              preview_url: isInstagramPageUrl(payloadUrl)
-                                ? undefined
-                                : payloadUrl,
+                              media_url: cdnUrl ?? undefined,
+                              media_kind: cdnUrl ? "image" : undefined,
+                              media_id: mediaId,
                               share_type:
                                 type === "story_mention" ? "story" : "share",
                             },
                           };
                         }
                         if (type === "ig_reel" || type === "reel") {
-                          if (!payloadUrl || isInstagramPageUrl(payloadUrl)) {
-                            return {
-                              share_data: {
-                                url: payloadUrl,
-                                title,
-                                share_type: "reel",
-                              },
-                            };
-                          }
-                          return { video_data: { url: payloadUrl } };
+                          return {
+                            share_data: {
+                              url: permalink,
+                              title,
+                              media_url: cdnUrl ?? undefined,
+                              media_kind: cdnUrl || mediaId ? "video" : undefined,
+                              media_id: mediaId,
+                              share_type: "reel",
+                            },
+                          };
                         }
                         if (type === "video") {
                           if (isInstagramPageUrl(payloadUrl)) {
@@ -963,6 +1167,7 @@ export class InstagramIntegration {
                               share_data: {
                                 url: payloadUrl,
                                 title,
+                                media_id: mediaId,
                                 share_type: "reel",
                               },
                             };
@@ -993,6 +1198,7 @@ export class InstagramIntegration {
                             share_data: {
                               url: payloadUrl,
                               title,
+                              media_id: mediaId,
                               share_type: "share",
                             },
                           };
@@ -1126,14 +1332,21 @@ export class InstagramIntegration {
         );
     }
   }
-  async media(messageId: string, index: number, range?: string) {
+  async media(
+    messageId: string,
+    index: number,
+    range?: string,
+    poster = false,
+  ) {
     const row = this.store.db
       .prepare(
-        "SELECT m.external_id FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.id=? AND c.account_id=?",
+        "SELECT m.external_id,m.attachments FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.id=? AND c.account_id=?",
       )
-      .get(messageId, this.accountId) as { external_id: string } | undefined;
+      .get(messageId, this.accountId) as
+      { external_id: string; attachments: string } | undefined;
     if (!row || !Number.isInteger(index) || index < 0 || index > 99)
       throw new HttpError("Вложение не найдено.");
+    const isShareMessage = row.attachments.includes('"kind":"share"');
     if (range && !/^bytes=\d*-\d*$/.test(range))
       throw new HttpError("Некорректный диапазон видео.");
     // Refresh expiring CDN URLs without exposing the page token to the browser.
@@ -1172,9 +1385,9 @@ export class InstagramIntegration {
         const post = await this.request(
           `${mediaId}?fields=media_type,media_url,thumbnail_url`,
         );
-        const refreshed = trustedInstagramMediaUrl(
-          item.kind === "image" && post.media_type === "VIDEO"
-            ? post.thumbnail_url
+        const refreshed = trustedInstagramCdnUrl(
+          poster || (item.kind === "image" && post.media_type === "VIDEO")
+            ? post.thumbnail_url ?? post.media_url
             : post.media_url,
         );
         if (refreshed) candidateUrl = refreshed;
@@ -1212,8 +1425,20 @@ export class InstagramIntegration {
       throw new HttpError("Не удалось загрузить вложение Instagram.");
     }
     const mime = response.headers.get("content-type")?.split(";")[0] ?? "";
-    if (
-      !(item.kind === "voice"
+    const isImageMime = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+    ].includes(mime);
+    const isVideoMime = [
+      "video/mp4",
+      "video/webm",
+      "video/quicktime",
+    ].includes(mime);
+    const allowedMime = poster
+      ? isImageMime
+      : item.kind === "voice"
         ? [
             "audio/mp4",
             "audio/m4a",
@@ -1222,17 +1447,17 @@ export class InstagramIntegration {
             "audio/mpeg",
             "audio/ogg",
           ].includes(mime)
-        : item.kind === "image"
-          ? ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(
-              mime,
-            )
-          : ["video/mp4", "video/webm", "video/quicktime"].includes(mime))
-    ) {
+        : isShareMessage
+          ? isImageMime || isVideoMime
+          : item.kind === "image"
+            ? isImageMime
+            : isVideoMime;
+    if (!allowedMime) {
       await response.body.cancel();
       throw new HttpError("Формат вложения не поддерживается.");
     }
     const maximum =
-      item.kind === "image" ? 25 * 1024 * 1024 : 150 * 1024 * 1024;
+      isImageMime ? 25 * 1024 * 1024 : 150 * 1024 * 1024;
     if (Number(response.headers.get("content-length")) > maximum) {
       await response.body.cancel();
       throw new HttpError("Вложение слишком большое для просмотра.");

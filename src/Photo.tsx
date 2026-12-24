@@ -3,7 +3,7 @@ import { X, Download, Image as ImageIcon } from "lucide-react";
 import type { Attachment } from "../shared/types";
 import { useModalFocus } from "./use-modal-focus";
 
-function PhotoViewer({
+export function PhotoViewer({
   url,
   name,
   onClose,

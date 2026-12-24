@@ -13,6 +13,9 @@ export type InstagramMedia = {
     url?: string;
     title?: string;
     preview_url?: string;
+    media_url?: string;
+    media_kind?: "image" | "video";
+    media_id?: string;
     share_type?: InstagramShareType;
   };
   media_id?: string;
@@ -37,6 +40,20 @@ export function isInstagramPageUrl(value: unknown): string | null {
     if (u.hostname !== "instagram.com" && u.hostname !== "www.instagram.com")
       return null;
     return u.href;
+  } catch {
+    return null;
+  }
+}
+
+export function extractInstagramShortcode(value: unknown): string | null {
+  const page = isInstagramPageUrl(value);
+  if (!page) return null;
+  try {
+    const u = new URL(page);
+    const match = /^\/(?:p|reels?|tv)\/([A-Za-z0-9_-]{4,40})(?:\/|$)/i.exec(
+      u.pathname,
+    );
+    return match ? match[1] : null;
   } catch {
     return null;
   }
@@ -94,7 +111,7 @@ export function trustedInstagramMediaUrl(value: unknown): string | null {
   }
 }
 
-function trustedCdnUrl(value: unknown): string | null {
+export function trustedInstagramCdnUrl(value: unknown): string | null {
   const trusted = trustedInstagramMediaUrl(value);
   if (!trusted || isInstagramPageUrl(trusted)) return null;
   return trusted;
@@ -103,10 +120,21 @@ function trustedCdnUrl(value: unknown): string | null {
 export function instagramMedia(items: InstagramMedia[] = []) {
   return items.flatMap((item, index) => {
     if (item.share_data) {
-      const preview = trustedCdnUrl(item.share_data.preview_url);
-      return preview
-        ? [{ kind: "image" as const, url: preview, index, mediaId: undefined }]
-        : [];
+      const mediaUrl = trustedInstagramCdnUrl(item.share_data.media_url);
+      const previewUrl = trustedInstagramCdnUrl(item.share_data.preview_url);
+      const mediaId =
+        typeof item.share_data.media_id === "string" &&
+        /^\d{1,32}$/.test(item.share_data.media_id)
+          ? item.share_data.media_id
+          : undefined;
+      const url = mediaUrl ?? previewUrl ?? "";
+      if (!url && !mediaId) return [];
+      const kind: "image" | "video" =
+        item.share_data.media_kind ??
+        (item.share_data.share_type === "reel" && (mediaUrl || mediaId)
+          ? "video"
+          : "image");
+      return [{ kind, url, index, mediaId }];
     }
     const audioUrl =
       item.audio_data?.url ||
@@ -123,7 +151,7 @@ export function instagramMedia(items: InstagramMedia[] = []) {
       typeof item.media_id === "string" && /^\d{1,32}$/.test(item.media_id)
         ? item.media_id
         : undefined;
-    const url = trustedCdnUrl(rawUrl);
+    const url = trustedInstagramCdnUrl(rawUrl);
     return url || mediaId
       ? [
           {
@@ -179,7 +207,7 @@ export function instagramAttachments(
     if (item.share_data || (pageUrl && !item.media_id)) {
       const externalUrl =
         pageUrl ??
-        trustedInstagramMediaUrl(item.share_data?.url) ??
+        isInstagramPageUrl(item.share_data?.url) ??
         undefined;
       const shareType = inferInstagramShareType(
         externalUrl,
@@ -191,7 +219,18 @@ export function instagramAttachments(
         item.share_data.title.trim()
           ? item.share_data.title.trim().slice(0, 300)
           : undefined;
-      const hasPreview = mediaSources.has(index);
+      const source = mediaSources.get(index);
+      const proxyBase = source ? `/api/instagram/media/${id}/${index}` : undefined;
+      const mediaKind =
+        source && (source.kind === "video" || source.kind === "image")
+          ? source.kind
+          : undefined;
+      const previewUrl =
+        proxyBase && mediaKind === "video" && source?.mediaId
+          ? `${proxyBase}?poster=1`
+          : proxyBase && mediaKind === "image"
+            ? proxyBase
+            : undefined;
       result.push({
         kind: "share",
         url: "",
@@ -201,7 +240,10 @@ export function instagramAttachments(
         shareType,
         ...(title ? { title } : {}),
         ...(externalUrl ? { externalUrl } : {}),
-        ...(hasPreview ? { previewUrl: `/api/instagram/media/${id}/${index}` } : {}),
+        ...(proxyBase && mediaKind
+          ? { mediaUrl: proxyBase, mediaKind }
+          : {}),
+        ...(previewUrl ? { previewUrl } : {}),
       });
       continue;
     }

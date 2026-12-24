@@ -451,7 +451,177 @@ test("Instagram forwarded posts, Reels, and story mentions parse as share cards 
       msgs[2].attachments[0].previewUrl,
       `/api/instagram/media/${msgs[2].id}/0`,
     );
-    assert.equal(networkFetches, 0);
+    assert.equal(msgs[2].attachments[0].mediaUrl, `/api/instagram/media/${msgs[2].id}/0`);
+    assert.equal(msgs[2].attachments[0].mediaKind, "image");
+  } finally {
+    await ig.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Instagram forwarded own post/Reel enriches via Graph API and streams video + poster; CDN reel streams directly", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jorik-ig-enrich-"));
+  const db = openDb(dir, "real"),
+    store = new Store(db);
+  const ig = new InstagramIntegration(store, {
+    token: "tok",
+    receiveMode: "webhook",
+    fetcher: (async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/me")) {
+        return Response.json({
+          id: "page",
+          instagram_business_account: { id: "shop", username: "storebooks" },
+        });
+      }
+      if (u.pathname.endsWith("/shop/media")) {
+        return Response.json({
+          data: [
+            {
+              id: "9988776655",
+              media_type: "VIDEO",
+              thumbnail_url: "https://lookaside.fbsbx.com/poster-thumb.jpg",
+              caption: "Акция 1+1=3 на все книги!",
+              permalink: "https://www.instagram.com/p/DhPy_TvMMOT/",
+            },
+          ],
+        });
+      }
+      if (u.pathname.endsWith("/9988776655")) {
+        return Response.json({
+          id: "9988776655",
+          media_type: "VIDEO",
+          media_url: "https://video.cdninstagram.com/own-reel.mp4",
+          thumbnail_url: "https://lookaside.fbsbx.com/poster-thumb.jpg",
+        });
+      }
+      if (u.hostname === "lookaside.fbsbx.com") {
+        return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+          headers: { "Content-Type": "image/jpeg", "Content-Length": "4" },
+        });
+      }
+      if (u.hostname === "video.cdninstagram.com") {
+        return new Response(new Uint8Array([0, 0, 0, 12, 102, 116, 121, 112]), {
+          headers: { "Content-Type": "video/mp4", "Content-Length": "8" },
+        });
+      }
+      return Response.json({ id: "empty" });
+    }) as typeof fetch,
+  });
+  try {
+    await ig.sync();
+    // Variant B: Own post forwarded by permalink only
+    ig.receiveWebhook({
+      id: "shop",
+      messaging: [
+        {
+          sender: { id: "customer" },
+          recipient: { id: "shop" },
+          timestamp: Date.now(),
+          message: {
+            mid: "m-own-post",
+            attachments: [
+              {
+                type: "ig_reel",
+                payload: {
+                  url: "https://www.instagram.com/p/DhPy_TvMMOT/",
+                },
+              },
+            ],
+          },
+        },
+        // Variant A: Direct CDN URL in ig_reel
+        {
+          sender: { id: "customer" },
+          recipient: { id: "shop" },
+          timestamp: Date.now() + 1000,
+          message: {
+            mid: "m-cdn-reel",
+            attachments: [
+              {
+                type: "ig_reel",
+                payload: {
+                  url: "https://video.cdninstagram.com/direct-reel.mp4",
+                  permalink: "https://www.instagram.com/reel/Direct123/",
+                  title: "Прямой Reels",
+                },
+              },
+            ],
+          },
+        },
+        // Variant C: Foreign private post (not in our /media)
+        {
+          sender: { id: "customer" },
+          recipient: { id: "shop" },
+          timestamp: Date.now() + 2000,
+          message: {
+            mid: "m-foreign-post",
+            attachments: [
+              {
+                type: "share",
+                payload: {
+                  url: "https://www.instagram.com/p/ForeignXYZ/",
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const c = store.conversations()[0];
+    const [ownMsg, cdnMsg, foreignMsg] = store.messages(c.id);
+    // Wait for background enrichSharedMessage to finish
+    await ig.enrichSharedMessage(
+      c.id,
+      ownMsg.id,
+      "https://www.instagram.com/p/DhPy_TvMMOT/",
+    );
+    const enriched = store.message(c.id, ownMsg.id)!;
+    assert.equal(enriched.attachments[0].kind, "share");
+    assert.equal(enriched.attachments[0].mediaKind, "video");
+    assert.equal(
+      enriched.attachments[0].mediaUrl,
+      `/api/instagram/media/${ownMsg.id}/0`,
+    );
+    assert.equal(
+      enriched.attachments[0].previewUrl,
+      `/api/instagram/media/${ownMsg.id}/0?poster=1`,
+    );
+    assert.equal(enriched.attachments[0].title, "Акция 1+1=3 на все книги!");
+    assert.equal(
+      enriched.attachments[0].externalUrl,
+      "https://www.instagram.com/p/DhPy_TvMMOT/",
+    );
+
+    const posterStream = await ig.media(ownMsg.id, 0, undefined, true);
+    assert.equal(posterStream.mime, "image/jpeg");
+    const videoStream = await ig.media(ownMsg.id, 0);
+    assert.equal(videoStream.mime, "video/mp4");
+
+    // Variant A check
+    assert.equal(cdnMsg.attachments[0].kind, "share");
+    assert.equal(cdnMsg.attachments[0].mediaKind, "video");
+    assert.equal(
+      cdnMsg.attachments[0].externalUrl,
+      "https://www.instagram.com/reel/Direct123/",
+    );
+    const cdnStream = await ig.media(cdnMsg.id, 0);
+    assert.equal(cdnStream.mime, "video/mp4");
+
+    // Variant C check: clean link-only card
+    await ig.enrichSharedMessage(
+      c.id,
+      foreignMsg.id,
+      "https://www.instagram.com/p/ForeignXYZ/",
+    );
+    const stillFallback = store.message(c.id, foreignMsg.id)!;
+    assert.equal(stillFallback.attachments[0].kind, "share");
+    assert.equal(stillFallback.attachments[0].mediaUrl, undefined);
+    assert.equal(
+      stillFallback.attachments[0].externalUrl,
+      "https://www.instagram.com/p/ForeignXYZ/",
+    );
   } finally {
     await ig.close();
     db.close();

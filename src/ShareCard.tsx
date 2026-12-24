@@ -1,9 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ExternalLink, Film, Share2, Sparkles } from "lucide-react";
 import type { Attachment } from "../shared/types";
+import { PhotoViewer } from "./Photo";
 
 export default function ShareCard({ attachment }: { attachment: Attachment }) {
+  const [videoFailed, setVideoFailed] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [viewing, setViewing] = useState(false);
+
+  useEffect(() => {
+    setVideoFailed(false);
+    setPreviewFailed(false);
+    setViewing(false);
+  }, [attachment.mediaUrl, attachment.previewUrl, attachment.externalUrl]);
+
   const href =
     attachment.externalUrl || "https://www.instagram.com/direct/inbox/";
   const label =
@@ -15,6 +25,14 @@ export default function ShareCard({ attachment }: { attachment: Attachment }) {
         : attachment.shareType === "post"
           ? "Пост Instagram"
           : "Публикация Instagram");
+
+  const showVideo =
+    attachment.mediaKind === "video" && !!attachment.mediaUrl && !videoFailed;
+  const imageUrl = !showVideo
+    ? attachment.mediaKind === "image"
+      ? attachment.mediaUrl || attachment.previewUrl
+      : attachment.previewUrl
+    : undefined;
 
   return (
     <div className="share-card">
@@ -30,14 +48,33 @@ export default function ShareCard({ attachment }: { attachment: Attachment }) {
           {label}
         </span>
       </div>
-      {attachment.previewUrl && !previewFailed && (
-        <img
-          className="share-card-preview"
-          src={attachment.previewUrl}
-          alt={label}
-          loading="lazy"
-          onError={() => setPreviewFailed(true)}
+      {showVideo && (
+        <video
+          className="share-card-video"
+          controls
+          playsInline
+          preload="metadata"
+          poster={!previewFailed ? attachment.previewUrl : undefined}
+          src={attachment.mediaUrl}
+          aria-label={label}
+          onError={() => setVideoFailed(true)}
         />
+      )}
+      {imageUrl && !previewFailed && (
+        <button
+          type="button"
+          className="share-card-image-btn"
+          aria-label={"Открыть фото: " + label}
+          onClick={() => setViewing(true)}
+        >
+          <img
+            className="share-card-preview"
+            src={imageUrl}
+            alt={label}
+            loading="lazy"
+            onError={() => setPreviewFailed(true)}
+          />
+        </button>
       )}
       {attachment.title && (
         <p className="share-card-title">{attachment.title}</p>
@@ -48,9 +85,16 @@ export default function ShareCard({ attachment }: { attachment: Attachment }) {
         target="_blank"
         rel="noopener noreferrer"
       >
-        <ExternalLink size={14} aria-hidden="true" />
         Открыть в Instagram
+        <ExternalLink size={13} aria-hidden="true" />
       </a>
+      {viewing && imageUrl && (
+        <PhotoViewer
+          url={imageUrl}
+          name={label}
+          onClose={() => setViewing(false)}
+        />
+      )}
     </div>
   );
 }
