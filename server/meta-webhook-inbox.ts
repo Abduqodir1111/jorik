@@ -5,7 +5,7 @@ import { queueWorker } from "./queue-worker.js";
 export function metaWebhookInbox(
   db: DB,
   receive: (entry: any) => number,
-  ready: () => boolean,
+  ready: (payload?: any) => boolean,
   transaction: (write: () => void) => void = (write) => {
     db.transaction(write)();
   },
@@ -20,10 +20,22 @@ export function metaWebhookInbox(
         .get(Date.now()) as
         { digest: string; payload: string; attempts: number } | undefined;
       if (!row) return;
+      let parsed: any;
+      try {
+        parsed = JSON.parse(row.payload);
+      } catch {
+        parsed = null;
+      }
+      if (parsed && !ready(parsed)) {
+        db.prepare(
+          "UPDATE meta_webhook_inbox SET available_at=? WHERE digest=?",
+        ).run(Date.now() + 2000, row.digest);
+        return;
+      }
       try {
         let handled = 0;
         transaction(() => {
-          for (const entry of JSON.parse(row.payload).entry)
+          for (const entry of (parsed ?? JSON.parse(row.payload)).entry)
             handled += receive(entry);
           db.prepare(
             "UPDATE meta_webhook_inbox SET processed_at=?,payload='',error=NULL WHERE digest=?",
@@ -33,6 +45,9 @@ export function metaWebhookInbox(
       } catch (error) {
         const exhausted = row.attempts + 1 >= 10;
         const code = error instanceof Error ? error.name : "UnknownError";
+        const entryIds = Array.isArray(parsed?.entry)
+          ? parsed.entry.map((e: any) => e?.id).filter(Boolean)
+          : [];
         db.prepare(
           "UPDATE meta_webhook_inbox SET attempts=attempts+1,available_at=?,failed_at=?,error=? WHERE digest=?",
         ).run(
@@ -45,6 +60,7 @@ export function metaWebhookInbox(
           attempt: row.attempts + 1,
           exhausted,
           code,
+          entryIds,
         });
       }
     },

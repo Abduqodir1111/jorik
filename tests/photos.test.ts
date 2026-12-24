@@ -300,7 +300,7 @@ test("Telegram: a burst of photos queues instead of failing; duplicates share wo
     ]);
     assert.equal(results.filter((r) => r.status === "fulfilled").length, 17);
     assert.equal(results.filter((r) => r.status === "rejected").length, 1);
-    assert.equal(peak, 3);
+    assert.equal(peak, 2);
     assert.equal(active, 0);
     assert.equal(calls, 17);
     assert.deepEqual(await tg.photo("next"), {

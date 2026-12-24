@@ -172,6 +172,7 @@ export default function Orders({
   const previewLock = useRef(false);
   const createAttempt = useRef<{ payload: string; key: string } | null>(null);
   const saveLock = useRef(false);
+  const orderActionLock = useRef(false);
   const [ordersLoaded, setOrdersLoaded] = useState(false);
   const autoPhone = useRef(false);
   const opening = useRef(false);
@@ -446,7 +447,7 @@ export default function Orders({
   }
   const modify = useCallback(
     async (o: Order, kind: "delete" | "refuse") => {
-      if (busy) return;
+      if (busy || orderActionLock.current) return;
       if (
         kind === "delete" &&
         !window.confirm(
@@ -454,6 +455,7 @@ export default function Orders({
         )
       )
         return;
+      orderActionLock.current = true;
       setBusy(true);
       try {
         await request(
@@ -466,6 +468,7 @@ export default function Orders({
       } catch (e) {
         setError((e as Error).message);
       } finally {
+        orderActionLock.current = false;
         setBusy(false);
       }
     },
@@ -481,7 +484,8 @@ export default function Orders({
   );
   const rescheduleOrder = useCallback(
     async (order: Order, nextDate: string) => {
-      if (busy || !nextDate) return;
+      if (busy || orderActionLock.current || !nextDate) return;
+      orderActionLock.current = true;
       setBusy(true);
       try {
         await request(
@@ -494,6 +498,7 @@ export default function Orders({
       } catch (e) {
         setError((e as Error).message);
       } finally {
+        orderActionLock.current = false;
         setBusy(false);
       }
     },
@@ -501,13 +506,14 @@ export default function Orders({
   );
   const courierRefuseDeleteOrder = useCallback(
     async (order: Order) => {
-      if (busy) return;
+      if (busy || orderActionLock.current) return;
       if (
         !window.confirm(
           "Удалить заказ и сохранить в истории клиента пометку об отказе от доставки?",
         )
       )
         return;
+      orderActionLock.current = true;
       setBusy(true);
       try {
         await request(
@@ -520,6 +526,7 @@ export default function Orders({
       } catch (e) {
         setError((e as Error).message);
       } finally {
+        orderActionLock.current = false;
         setBusy(false);
       }
     },

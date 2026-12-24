@@ -1,5 +1,5 @@
 /* App-shell caching only: authenticated /api/* data must never enter Cache Storage. */
-const SHELL_CACHE = "jorik-shell-v9";
+const SHELL_CACHE = "jorik-shell-v10";
 const SHELL_URLS = [
   "/",
   "/manifest.webmanifest",
@@ -85,7 +85,8 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/api/") ||
     url.pathname === "/sw.js" ||
     url.pathname === "/privacy" ||
-    url.pathname === "/data-deletion"
+    url.pathname === "/data-deletion" ||
+    url.pathname === "/archive-open.html"
   ) {
     return;
   }

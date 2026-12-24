@@ -130,7 +130,14 @@ export class InstagramIntegration {
       .run(state, error, this.accountId);
     this.store.changed();
   }
-  private async request(route: string, body?: unknown): Promise<any> {
+  private async request(
+    route: string,
+    body?: unknown,
+    options?: { timeoutMs?: number; ambiguousOnError?: boolean },
+  ): Promise<any> {
+    const cleanRoute = route.split("?")[0];
+    const ambiguousOnError = options?.ambiguousOnError ?? !!body;
+    const timeoutMs = options?.timeoutMs ?? (body ? 20000 : 45000);
     let response: Response;
     try {
       response = await (this.opts.fetcher ?? fetch)(
@@ -152,21 +159,52 @@ export class InstagramIntegration {
                 : undefined,
           signal: AbortSignal.any([
             this.controller.signal,
-            AbortSignal.timeout(body ? 20000 : 45000),
+            AbortSignal.timeout(timeoutMs),
           ]),
         },
       );
-    } catch {
+    } catch (error) {
+      const err = error as {
+        name?: string;
+        message?: string;
+        code?: string;
+        cause?: { code?: string };
+      };
+      console.warn(
+        "Instagram Graph API network error",
+        JSON.stringify({
+          account: this.accountId,
+          route: cleanRoute,
+          name: err?.name || "Error",
+          code: err?.code || err?.cause?.code,
+          message:
+            typeof err?.message === "string"
+              ? err.message.slice(0, 240)
+              : undefined,
+        }),
+      );
       throw new SendFailure(
-        "Нет подтверждения от Instagram. Проверьте соединение.",
-        !!body,
+        err?.name === "TimeoutError"
+          ? "Превышено время ожидания ответа от Instagram. Проверьте соединение."
+          : "Нет подтверждения от Instagram. Проверьте соединение.",
+        ambiguousOnError,
       );
     }
     let data: any;
     try {
       data = await response.json();
-    } catch {
-      throw new SendFailure("Meta вернула неполный ответ.", !!body);
+    } catch (error) {
+      console.warn(
+        "Instagram Graph API invalid JSON",
+        JSON.stringify({
+          account: this.accountId,
+          route: cleanRoute,
+          status: response.status,
+          message:
+            error instanceof Error ? error.message.slice(0, 200) : undefined,
+        }),
+      );
+      throw new SendFailure("Meta вернула неполный ответ.", ambiguousOnError);
     }
     if (!response.ok || data.error) {
       const code = data.error?.code;
@@ -179,7 +217,7 @@ export class InstagramIntegration {
         "Instagram Graph API error",
         JSON.stringify({
           account: this.accountId,
-          route: route.split("?")[0],
+          route: cleanRoute,
           status: response.status,
           code,
           error_subcode: subcode,
@@ -193,8 +231,9 @@ export class InstagramIntegration {
           "Токен Instagram истёк или отозван. Обновите токен.",
         );
       }
-      if (response.status === 429 || [4, 17, 32, 613].includes(code))
-        this.cooldown = Date.now() + 60000;
+      const isRateLimited =
+        response.status === 429 || [4, 17, 32, 613].includes(code);
+      if (isRateLimited) this.cooldown = Date.now() + 60000;
       throw Object.assign(
         new SendFailure(
           subcode === 2534084
@@ -208,7 +247,8 @@ export class InstagramIntegration {
                   : [10, 200].includes(code)
                     ? "Meta не разрешила запрос: проверьте доступ к сообщениям и срок ответа клиенту."
                     : `Instagram отклонил запрос (код ${Number(code) || response.status}${subcode ? `, подкод ${subcode}` : ""}).`,
-          !!body && response.status >= 500,
+          ambiguousOnError && response.status >= 500,
+          isRateLimited ? 60000 : undefined,
         ),
         {
           graphCode: code,
@@ -1405,7 +1445,11 @@ export class InstagramIntegration {
           "Прошло больше 24 часов с сообщения клиента. Ответьте в Instagram или дождитесь нового сообщения.",
         );
       if (Date.now() < this.cooldown)
-        throw new SendFailure("Meta ограничила запросы. Подождите минуту.");
+        throw new SendFailure(
+          "Meta ограничила запросы. Подождите минуту.",
+          false,
+          Math.max(1000, this.cooldown - Date.now()),
+        );
     },
     send: async (a, m) => {
       this.adapter.validateReply(a, m);
@@ -1500,6 +1544,7 @@ export class InstagramIntegration {
           const uploaded = await this.request(
             `${this.pageId}/message_attachments`,
             form,
+            { timeoutMs: 60000, ambiguousOnError: false },
           );
           if (!uploaded.attachment_id)
             throw new SendFailure("Instagram не подтвердил загрузку файла.");

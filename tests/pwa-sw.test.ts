@@ -149,11 +149,11 @@ test("sw caches app shell and hashed assets while bypassing /api/* and /sw.js", 
   h.handlers.install({ waitUntil });
   await pending;
 
-  // Never intercept /api/* or /sw.js
-  for (const path of ["/api/inbox-sync", "/api/events", "/sw.js"]) {
+  // Never intercept /api/*, /sw.js, or /archive-open.html
+  for (const path of ["/api/inbox-sync", "/api/events", "/sw.js", "/archive-open.html?id=abc"]) {
     let responded = false;
     h.handlers.fetch({
-      request: { method: "GET", mode: "cors", url: "https://inbox.storebooks.uz" + path },
+      request: { method: "GET", mode: path.includes("archive-open") ? "navigate" : "cors", url: "https://inbox.storebooks.uz" + path },
       respondWith: () => {
         responded = true;
       },

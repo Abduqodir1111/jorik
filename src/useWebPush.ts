@@ -108,6 +108,7 @@ export function useWebPush() {
     }
   }
   async function disable() {
+    if (busy) return;
     setBusy(true);
     setStatus("");
     try {

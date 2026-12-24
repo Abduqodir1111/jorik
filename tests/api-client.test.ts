@@ -23,3 +23,24 @@ test("JSON client preserves zero and false payloads and existing request headers
     assert.equal(new Headers(requests[0].headers).get("if-match"),'"revision"');
   } finally {globalThis.fetch=original;}
 });
+
+test("API client aborts hung requests after timeoutMs with readable ApiError", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = ((_url, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () =>
+        reject(new DOMException("Aborted", "AbortError")),
+      );
+    })) as typeof fetch;
+  try {
+    await assert.rejects(
+      api("/slow", "GET", undefined, undefined, undefined, 40),
+      (err: unknown) =>
+        err instanceof ApiError &&
+        err.status === 0 &&
+        /время ожидания/i.test(err.message),
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});

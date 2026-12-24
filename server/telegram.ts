@@ -82,6 +82,12 @@ export function safeTelegramError(error: unknown) {
     CHAT_WRITE_FORBIDDEN: "Telegram не разрешает отправку в этот диалог.",
     MESSAGE_TOO_LONG:
       "Сообщение слишком длинное. Сократите его до 4096 символов.",
+    MEDIA_CAPTION_TOO_LONG:
+      "Подпись к медиа слишком длинная. Сократите её до 1024 символов.",
+    MESSAGE_EDIT_TIME_EXPIRED:
+      "Время редактирования этого сообщения в Telegram истекло.",
+    MESSAGE_NOT_MODIFIED: "Текст сообщения не изменился.",
+    REACTION_INVALID: "Эта реакция недоступна для данного сообщения в Telegram.",
     AUTH_RESTART: "Telegram просит начать вход заново.",
     PHONE_NUMBER_BANNED: "Telegram не разрешает вход с этим номером.",
     FROZEN_METHOD_INVALID: "Telegram ограничил операции этого аккаунта.",
@@ -224,7 +230,14 @@ export class TelegramIntegration {
           if (this.authenticated && !this.closed && this.client === c)
             await this.importMessage(event.message, true);
         })
-        .catch(() => {
+        .catch((error) => {
+          console.warn(
+            "Telegram live message error",
+            JSON.stringify({
+              account: this.accountId,
+              error: error instanceof Error ? error.message.slice(0, 200) : String(error),
+            }),
+          );
           this.setState(
             "offline",
             "Не удалось обновить диалог. Выполните синхронизацию.",
@@ -305,8 +318,14 @@ export class TelegramIntegration {
               }
             }
           })
-          .catch(() => {
-            /* A rejected edit must not disconnect the account. */
+          .catch((error) => {
+            console.warn(
+              "Telegram live update error",
+              JSON.stringify({
+                account: this.accountId,
+                error: error instanceof Error ? error.message.slice(0, 200) : String(error),
+              }),
+            );
           });
       },
       new Raw({
@@ -694,6 +713,7 @@ export class TelegramIntegration {
         );
         this.markInboxRead(conv.externalId, maxId);
       } catch (error) {
+        this.recordActionError("markSeen", error);
         throw new HttpError(safeTelegramError(error));
       }
     })();
@@ -750,7 +770,8 @@ export class TelegramIntegration {
       try {
         const u = await this.client!.getEntity(m.peerId);
         if (u instanceof Api.User) this.rememberUser(u);
-      } catch {
+      } catch (error) {
+        this.recordActionError("getEntity", error);
         return;
       }
     }
@@ -968,6 +989,34 @@ export class TelegramIntegration {
     return row;
   }
   private actionLocks = new Set<string>();
+  private recordActionError(action: string, error: unknown) {
+    const err = error as {
+      code?: number;
+      seconds?: number;
+      errorMessage?: string;
+      message?: string;
+    };
+    if (err?.seconds && err.seconds > 0) {
+      this.cooldownUntil = Math.max(
+        this.cooldownUntil,
+        Date.now() + err.seconds * 1000,
+      );
+    }
+    console.warn(
+      "Telegram action error",
+      JSON.stringify({
+        account: this.accountId,
+        action,
+        code: err?.code,
+        errorMessage: err?.errorMessage,
+        seconds: err?.seconds,
+        message:
+          typeof err?.message === "string"
+            ? err.message.slice(0, 200)
+            : undefined,
+      }),
+    );
+  }
   async edit(messageId: string, text: string, expectedText: string) {
     const row = this.actionTarget(messageId);
     if (
@@ -1015,6 +1064,7 @@ export class TelegramIntegration {
       this.store.publishMessage(messageId, row.conversation_id);
       return this.store.message(row.conversation_id, messageId)!;
     } catch (e) {
+      this.recordActionError("edit", e);
       throw new HttpError(safeTelegramError(e));
     } finally {
       this.actionLocks.delete(messageId);
@@ -1046,6 +1096,7 @@ export class TelegramIntegration {
         preview: this.store.conversation(row.conversation_id).preview,
       };
     } catch (e) {
+      this.recordActionError("deleteMessage", e);
       throw new HttpError(safeTelegramError(e));
     } finally {
       this.actionLocks.delete(messageId);
@@ -1053,6 +1104,9 @@ export class TelegramIntegration {
   }
   async react(messageId: string, emoji: string | null) {
     const row = this.actionTarget(messageId);
+    if (this.actionLocks.has(messageId))
+      throw new HttpError("Операция с сообщением уже выполняется.");
+    this.actionLocks.add(messageId);
     try {
       await this.client!.invoke(
         new Api.messages.SendReaction({
@@ -1061,18 +1115,25 @@ export class TelegramIntegration {
           reaction: emoji ? [new Api.ReactionEmoji({ emoticon: emoji })] : [],
         }),
       );
-      const ms = await this.client!.getMessages(this.peer(row.peer_id), {
-        ids: [Number(row.external_id)],
-      });
-      if (ms[0] instanceof Api.Message) {
-        this.store.db
-          .prepare("UPDATE messages SET reactions=? WHERE id=?")
-          .run(JSON.stringify(telegramReactions(ms[0].reactions)), messageId);
-        this.store.publishMessage(messageId, row.conversation_id);
+      try {
+        const ms = await this.client!.getMessages(this.peer(row.peer_id), {
+          ids: [Number(row.external_id)],
+        });
+        if (ms[0] instanceof Api.Message) {
+          this.store.db
+            .prepare("UPDATE messages SET reactions=? WHERE id=?")
+            .run(JSON.stringify(telegramReactions(ms[0].reactions)), messageId);
+          this.store.publishMessage(messageId, row.conversation_id);
+        }
+      } catch (refreshError) {
+        this.recordActionError("react_refresh", refreshError);
       }
       return this.store.message(row.conversation_id, messageId)!;
     } catch (e) {
+      this.recordActionError("react", e);
       throw new HttpError(safeTelegramError(e));
+    } finally {
+      this.actionLocks.delete(messageId);
     }
   }
   private richRequests = new Map<
@@ -1204,7 +1265,7 @@ export class TelegramIntegration {
     return { bytes, mime: att.mime };
   }
   private photos = new Map<string, Promise<{ bytes: Buffer; mime: string }>>();
-  private readonly mediaSlot = createSemaphore(3, 30000);
+  private readonly mediaSlot = createSemaphore(2, 30000);
   private async queuedPhoto(messageId: string, video: boolean | "document") {
     const release = await this.mediaSlot();
     try {
@@ -1234,7 +1295,7 @@ export class TelegramIntegration {
     string,
     Promise<{ file: string; mime: string; size: number }>
   >();
-  async mediaFile(messageId: string, video: true | "document") {
+  async mediaFile(messageId: string, video: boolean | "document" = false) {
     const key = String(video) + ":" + messageId;
     const existing = this.fileRequests.get(key);
     if (existing) return existing;
@@ -1587,6 +1648,7 @@ export class TelegramIntegration {
       for (const m of [...ms].reverse()) await this.importMessage(m, false);
       return this.store.messages(id);
     } catch (e) {
+      this.recordActionError("history", e);
       throw new HttpError(safeTelegramError(e));
     }
   }
@@ -1610,6 +1672,10 @@ export class TelegramIntegration {
       )
         throw new SendFailure(
           "Нет подключения к Telegram. Откройте «Аккаунты» и восстановите связь.",
+        );
+      if (m.attachments.length && [...m.text].length > 1024)
+        throw new SendFailure(
+          "Максимум 1024 символа в подписи к медиа Telegram.",
         );
       if ([...m.text].length > 4096)
         throw new SendFailure("Максимум 4096 символов в сообщении Telegram.");
@@ -1635,6 +1701,13 @@ export class TelegramIntegration {
         const target = m.replyToId
           ? this.store.message(m.conversationId, m.replyToId)?.externalId
           : undefined;
+        if (m.replyToId && !target) {
+          this.store.db
+            .prepare(
+              "UPDATE messages SET reply_to_id=NULL,reply_to_external_id=NULL,reply_to_snapshot=NULL WHERE id=?",
+            )
+            .run(m.id);
+        }
         const archive = this.store.db
           .prepare(
             "SELECT file,size,duration,width,height,source_key,entry_id FROM archive_jobs WHERE message_id=? AND conversation_id=?",
@@ -1789,6 +1862,57 @@ export class TelegramIntegration {
             { name: string; bytes: Buffer } | undefined;
           if (!upload) throw new SendFailure("Файл для отправки не найден.");
           try {
+            if (typeof this.client!.uploadFile === "function") {
+              const uploaded = await this.client!.uploadFile({
+                file: new CustomFile(
+                  upload.name,
+                  upload.bytes.length,
+                  "",
+                  upload.bytes,
+                ),
+                workers: 1,
+              });
+              const photoResult = await this.client!.invoke(
+                new Api.messages.SendMedia({
+                  peer: this.peer(conv.externalId),
+                  randomId: bigInt(random),
+                  message: m.text,
+                  replyTo: target
+                    ? new Api.InputReplyToMessage({
+                        replyToMsgId: Number(target),
+                      })
+                    : undefined,
+                  media: new Api.InputMediaUploadedPhoto({ file: uploaded }),
+                }),
+              );
+              let photoId: string | undefined;
+              if (photoResult instanceof Api.UpdateShortSentMessage)
+                photoId = String(photoResult.id);
+              else if (
+                photoResult instanceof Api.Updates ||
+                photoResult instanceof Api.UpdatesCombined
+              ) {
+                for (const u of photoResult.updates) {
+                  if (
+                    u instanceof Api.UpdateMessageID &&
+                    u.randomId?.toString() === random
+                  )
+                    photoId = String(u.id);
+                }
+              }
+              if (!photoId) {
+                const saved = this.store.db
+                  .prepare("SELECT external_id FROM messages WHERE id=?")
+                  .get(m.id) as { external_id: string | null };
+                photoId = saved.external_id ?? undefined;
+              }
+              if (!photoId)
+                throw new SendFailure(
+                  "Telegram не вернул подтверждение отправки фото. Проверьте чат перед повтором.",
+                  true,
+                );
+              return { externalId: photoId };
+            }
             const sent = await this.client!.sendFile(
               this.peer(conv.externalId),
               {

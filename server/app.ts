@@ -2,7 +2,12 @@ import { registerAuthRoutes } from "./routes/auth.js";
 import { registerEventRoutes } from "./routes/events.js";
 import { HttpError } from "./http-error.js";
 import { queueWorker } from "./queue-worker.js";
-import { cleanupDraftUploads, maintainDatabase } from "./maintenance.js";
+import {
+  backupDatabase,
+  cleanupAttachments,
+  cleanupDraftUploads,
+  maintainDatabase,
+} from "./maintenance.js";
 import {
   cleanupVideoUploads,
   registerVideoUploadRoutes,
@@ -27,7 +32,7 @@ import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import staticFiles from "@fastify/static";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { ServerResponse } from "node:http";
@@ -216,15 +221,32 @@ export async function createApp(opts: {
   const inbox = metaWebhookInbox(
     db,
     receiveMeta,
-    () =>
-      [...instagrams.keys()]
-        .filter((id) => instagramOptions.get(id)?.receiveMode === "webhook")
-        .some(
-          (id) =>
-            !!db
-              .prepare("SELECT 1 FROM instagram_identity WHERE account_id=?")
-              .get(id),
-        ),
+    (payload?: any) => {
+      const webhookAccounts = [...instagrams.keys()].filter(
+        (id) => instagramOptions.get(id)?.receiveMode === "webhook",
+      );
+      if (!webhookAccounts.length) return false;
+      const identified = (id: string) =>
+        !!db
+          .prepare("SELECT 1 FROM instagram_identity WHERE account_id=?")
+          .get(id);
+      if (!payload) return webhookAccounts.some(identified);
+      const entries = Array.isArray(payload.entry) ? payload.entry : [];
+      const knownEntry = (entryId: unknown) =>
+        typeof entryId === "string" &&
+        !!db
+          .prepare(
+            "SELECT 1 FROM instagram_identity WHERE ig_id=? OR page_id=?",
+          )
+          .get(entryId, entryId);
+      if (entries.length && entries.every((e: any) => knownEntry(e?.id)))
+        return true;
+      return webhookAccounts.every(
+        (id) =>
+          identified(id) ||
+          !!instagrams.get(id)?.recoveryStatus().requiresLogin,
+      );
+    },
     (write) => store.transaction(write),
   );
   await registerMetaWebhook(app, {
@@ -496,6 +518,7 @@ export async function createApp(opts: {
   );
   app.get<{ Params: { id: string } }>(
     "/api/telegram/photos/:id",
+    { compress: false },
     async (req, reply) => {
       const row = db
         .prepare(
@@ -503,11 +526,24 @@ export async function createApp(opts: {
         )
         .get(req.params.id) as { account_id: string } | undefined;
       if (!row) return reply.code(404).send({ error: "Фотография не найдена" });
-      const { bytes, mime } = await tg(row.account_id).photo(req.params.id);
-      return reply
+      const { file, mime, size } = await tg(row.account_id).mediaFile(
+        req.params.id,
+        false,
+      );
+      reply
         .type(mime)
         .header("Content-Disposition", "inline")
-        .send(bytes);
+        .header("Cache-Control", "private, max-age=3600");
+      if (typeof reply.sendFile === "function") {
+        return reply.sendFile(path.basename(file), path.dirname(file), {
+          cacheControl: false,
+          acceptRanges: true,
+          contentType: false,
+        });
+      }
+      return reply
+        .header("Content-Length", String(size))
+        .send(createReadStream(file));
     },
   );
 
@@ -708,14 +744,14 @@ export async function createApp(opts: {
       store.conversation(req.params.id);
       const query = z
         .object({
-          limit: z.coerce.number().int().min(1).max(100).optional(),
+          limit: z.coerce.number().int().min(1).max(300).default(100),
           before: z.string().uuid().optional(),
         })
         .parse(req.query);
-      return store.messages(
-        req.params.id,
-        query.limit ? { limit: query.limit, before: query.before } : undefined,
-      );
+      return store.messages(req.params.id, {
+        limit: query.limit,
+        before: query.before,
+      });
     },
   );
   app.put<{ Params: { id: string } }>(
@@ -1111,6 +1147,16 @@ export async function createApp(opts: {
             maintainDatabase(db);
           } catch {
             console.warn("Database maintenance failed");
+          }
+          void cleanupAttachments(path.join(opts.dataDir, "attachments")).catch(
+            () => {
+              console.warn("Attachments cleanup failed");
+            },
+          );
+          if (opts.mode === "real") {
+            void backupDatabase(db, opts.dataDir).catch(() => {
+              console.warn("Scheduled database backup failed");
+            });
           }
         }, 21600000);
   draftCleanup?.unref();

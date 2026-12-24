@@ -494,6 +494,7 @@ export default function App() {
       }
       return next;
     });
+    setOnline(true);
     setAuth(true);
     setLoading(false);
   }
@@ -628,50 +629,9 @@ export default function App() {
   }, [loading, auth, unreadChats]);
   useEffect(() => {
     if (!auth) return;
-    const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      syncAppBadge(unreadChatsRef.current);
-      void refresh()
-        .then(() =>
-          selectedRef.current ? history(selectedRef.current) : undefined,
-        )
-        .catch(() => {});
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [auth]);
-  useEffect(() => {
-    if (!auth) return;
-    const events = new EventSource("/api/events");
-    let jobsNeeded = true;
-    events.addEventListener("message-update", (event) => {
-      try {
-        patchMessage(JSON.parse((event as MessageEvent).data));
-      } catch {
-        /* Ignore malformed stream events. */
-      }
-    });
-    events.addEventListener("message-deleted", (event) => {
-      try {
-        removeMessage(JSON.parse((event as MessageEvent).data));
-      } catch {}
-    });
-    events.addEventListener("archive-job", (event) => {
-      try {
-        receiveArchiveJob(JSON.parse((event as MessageEvent).data));
-      } catch {}
-    });
-    events.addEventListener("incoming", () => notificationSound.play());
-    events.addEventListener("orders-changed", () =>
-      window.dispatchEvent(new Event("jorik:orders-changed")),
-    );
-    events.onopen = () => {
-      jobsNeeded = true;
-      setOnline(true);
-      window.dispatchEvent(new Event("jorik:orders-changed"));
-    };
-    events.onerror = () => setOnline(false);
     let active = true;
+    let jobsNeeded = true;
+    let events: EventSource | null = null;
     const update = coalesceAsync(async () => {
       if (!active) return;
       await refresh();
@@ -682,13 +642,75 @@ export default function App() {
         if (active) acceptArchiveJobs(jobs);
       }
     });
-    events.onmessage = () => {
-      setOnline(true);
-      void update().catch(report);
+    const connect = () => {
+      if (!active) return;
+      events?.close();
+      const next = new EventSource("/api/events");
+      events = next;
+      next.addEventListener("message-update", (event) => {
+        try {
+          patchMessage(JSON.parse((event as MessageEvent).data));
+        } catch {
+          /* Ignore malformed stream events. */
+        }
+      });
+      next.addEventListener("message-deleted", (event) => {
+        try {
+          removeMessage(JSON.parse((event as MessageEvent).data));
+        } catch {}
+      });
+      next.addEventListener("archive-job", (event) => {
+        try {
+          receiveArchiveJob(JSON.parse((event as MessageEvent).data));
+        } catch {}
+      });
+      next.addEventListener("incoming", () => notificationSound.play());
+      next.addEventListener("orders-changed", () =>
+        window.dispatchEvent(new Event("jorik:orders-changed")),
+      );
+      next.onopen = () => {
+        if (events !== next || !active) return;
+        jobsNeeded = true;
+        setOnline(true);
+        window.dispatchEvent(new Event("jorik:orders-changed"));
+      };
+      next.onerror = () => {
+        if (events !== next || !active) return;
+        setOnline(false);
+      };
+      next.onmessage = () => {
+        if (events !== next || !active) return;
+        setOnline(true);
+        void update().catch(report);
+      };
     };
+    const resume = () => {
+      if (!active) return;
+      jobsNeeded = true;
+      syncAppBadge(unreadChatsRef.current);
+      connect();
+      void update().catch((e) => {
+        console.warn("Resume sync failed", e);
+        report(e);
+      });
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") resume();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) resume();
+    };
+    connect();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("online", resume);
     return () => {
       active = false;
-      events.close();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("online", resume);
+      events?.close();
+      events = null;
     };
   }, [auth]);
   useLayoutEffect(() => {
@@ -859,19 +881,28 @@ export default function App() {
       );
     });
   }, [conversations, accountsById, filter, unread, q, searchIds, showAllChats]);
+  const logoutLock = useRef(false);
   async function logout() {
-    await flushDrafts();
-    await api("/logout", "POST");
-    syncAppBadge(0);
-    inboxSync.reset();
-    chatCache.current?.clear();
-    chatCache.current = null;
-    cacheMode.current = null;
-    setArchiveJobs([]);
-    setSelected(null);
-    setMessages([]);
-    setLogoutOpen(false);
-    setAuth(false);
+    if (logoutLock.current) return;
+    logoutLock.current = true;
+    try {
+      await flushDrafts();
+      await api("/logout", "POST");
+      syncAppBadge(0);
+      inboxSync.reset();
+      chatCache.current?.clear();
+      chatCache.current = null;
+      cacheMode.current = null;
+      setArchiveJobs([]);
+      setSelected(null);
+      setMessages([]);
+      setLogoutOpen(false);
+      setAuth(false);
+    } catch (e) {
+      report(e);
+    } finally {
+      logoutLock.current = false;
+    }
   }
   function flushDrafts() {
     if (draftTimer.current) clearTimeout(draftTimer.current);
@@ -962,7 +993,6 @@ export default function App() {
     if (
       !c ||
       !a ||
-      !online ||
       a.state !== "connected" ||
       !a.capabilities.text ||
       instagramWindowClosed ||
@@ -1034,7 +1064,11 @@ export default function App() {
     },
     [],
   );
+  const markUnreadLock = useRef(new Set<string>());
+  const actionLock = useRef(false);
   async function markUnread(id: string) {
+    if (markUnreadLock.current.has(id)) return;
+    markUnreadLock.current.add(id);
     if (selectedRef.current === id) setManualUnreadId(id);
     try {
       await api(`/conversations/${id}/read`, "POST", { unread: true });
@@ -1047,14 +1081,20 @@ export default function App() {
     } catch (e) {
       setManualUnreadId((current) => (current === id ? null : current));
       report(e);
+    } finally {
+      markUnreadLock.current.delete(id);
     }
   }
   async function action(fn: () => Promise<unknown>) {
+    if (actionLock.current) return;
+    actionLock.current = true;
     try {
       await fn();
       await refresh();
     } catch (e) {
       report(e);
+    } finally {
+      actionLock.current = false;
     }
   }
   async function attach(file?: File) {
@@ -1964,7 +2004,6 @@ export default function App() {
                         onPointerDown={(e) => e.preventDefault()}
                         disabled={
                           sending ||
-                          !online ||
                           (!(editing?.text ?? drafts[c.id])?.trim() &&
                             !uploads[c.id]) ||
                           uploading ||

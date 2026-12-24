@@ -76,7 +76,7 @@ export function registerAuthRoutes(
     db.prepare("DELETE FROM sessions WHERE token_hash=?").run(
       hashToken(req.cookies.session ?? ""),
     );
-    reply.clearCookie("session", { path: "/" });
+    reply.clearCookie("session", sessionCookie);
     return { ok: true };
   });
 }

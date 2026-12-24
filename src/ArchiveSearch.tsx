@@ -69,6 +69,8 @@ export default function ArchiveSearch({
   const lock = useRef(false);
   const [downloadingBook, setDownloadingBook] = useState<string | null>(null);
   const downloadLock = useRef(false);
+  const [reindexing, setReindexing] = useState(false);
+  const reindexLock = useRef(false);
   const active = open;
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -351,14 +353,21 @@ export default function ArchiveSearch({
             <button
               title="Обновить индекс"
               aria-label="Обновить индекс"
-              disabled={!status?.enabled || status.indexing}
-              onClick={() =>
+              disabled={!status?.enabled || status.indexing || reindexing}
+              onClick={() => {
+                if (reindexLock.current) return;
+                reindexLock.current = true;
+                setReindexing(true);
                 void request("/reindex", {})
                   .then(() =>
                     setStatus((s) => (s ? { ...s, indexing: true } : s)),
                   )
                   .catch((e) => setError(e.message))
-              }
+                  .finally(() => {
+                    reindexLock.current = false;
+                    setReindexing(false);
+                  });
+              }}
             >
               <RefreshCw size={14} />
             </button>

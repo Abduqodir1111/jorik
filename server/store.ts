@@ -89,12 +89,14 @@ export class Store {
     ).map((a) => ({ ...a, capabilities: this.resolveAdapter(a).capabilities }));
   }
   account(id: string) {
-    const a = this.accounts().find((a) => a.id === id);
+    const a = this.db
+      .prepare("SELECT *,last_sync AS lastSync FROM accounts WHERE id=?")
+      .get(id) as Account | undefined;
     if (!a)
       throw Object.assign(new HttpError("Аккаунт не найден"), {
         statusCode: 404,
       });
-    return a;
+    return { ...a, capabilities: this.resolveAdapter(a).capabilities };
   }
   conversations(): Conversation[] {
     return (

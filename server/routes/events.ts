@@ -23,16 +23,31 @@ export function registerEventRoutes(
     });
     reply.raw.write("data: connected\n\n");
     clients.add(reply.raw);
+    let closed = false;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(timer);
+      clients.delete(reply.raw);
+    };
     const timer = setInterval(() => {
+      if (closed || reply.raw.destroyed || reply.raw.writableEnded) {
+        cleanup();
+        return;
+      }
       const valid = db
         .prepare("SELECT 1 FROM sessions WHERE token_hash=? AND expires_at>?")
         .get(hashToken(req.cookies.session ?? ""), Date.now());
-      if (!localAccess && !valid) reply.raw.end();
-      else sendEvent(clients, reply.raw, ": heartbeat\n\n");
+      if (!localAccess && !valid) {
+        cleanup();
+        reply.raw.end();
+      } else {
+        sendEvent(clients, reply.raw, ": heartbeat\n\n");
+        if (reply.raw.destroyed || reply.raw.writableEnded) cleanup();
+      }
     }, 15000);
-    req.raw.on("close", () => {
-      clearInterval(timer);
-      clients.delete(reply.raw);
-    });
+    timer.unref?.();
+    req.raw.once("close", cleanup);
+    reply.raw.once("close", cleanup);
   });
 }
