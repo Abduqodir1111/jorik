@@ -24,6 +24,51 @@ function serverKey(value: string) {
     (c) => c.charCodeAt(0),
   );
 }
+function keysMatch(
+  existing: ArrayBuffer | null | undefined,
+  expected: Uint8Array,
+) {
+  if (!existing) return true;
+  const current = new Uint8Array(existing);
+  if (current.length !== expected.length) return false;
+  for (let i = 0; i < current.length; i++) {
+    if (current[i] !== expected[i]) return false;
+  }
+  return true;
+}
+/**
+ * Re-registers an already-granted browser push subscription with the server
+ * (e.g. after re-login, session expiry, or VAPID key rotation). Safe no-op if
+ * push is unsupported or permission was not previously granted.
+ */
+export async function reconcilePushSubscription() {
+  if (
+    !window.isSecureContext ||
+    !("Notification" in window) ||
+    Notification.permission !== "granted" ||
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window)
+  ) {
+    return false;
+  }
+  const [reg, { publicKey }] = await Promise.all([
+    registerPushWorker(),
+    pushApi("config"),
+  ]);
+  if (!reg || !publicKey) return false;
+  const key = serverKey(publicKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) return false;
+  if (!keysMatch(sub.options.applicationServerKey, key)) {
+    await sub.unsubscribe().catch(() => {});
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: key,
+    });
+  }
+  await pushApi("subscriptions", "POST", sub.toJSON());
+  return true;
+}
 export function useWebPush() {
   const ios =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||

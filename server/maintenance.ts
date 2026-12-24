@@ -15,33 +15,49 @@ export function cleanupDraftUploads(db: DB, now = Date.now()) {
 
 export function cleanupDatabaseTables(db: DB, now = Date.now()) {
   const webhookCutoff = now - 7 * DAY_MS;
+  const failedWebhookCutoff = now - 30 * DAY_MS;
   const archiveJobCutoff = now - 14 * DAY_MS;
+  const outboxSentCutoff = now - 30 * DAY_MS;
 
-  const webhooks = db
-    .prepare(
-      "DELETE FROM meta_webhook_inbox WHERE processed_at IS NOT NULL AND processed_at < ?",
-    )
-    .run(webhookCutoff).changes;
+  return db.transaction(() => {
+    const webhooks = db
+      .prepare(
+        `DELETE FROM meta_webhook_inbox
+         WHERE (processed_at IS NOT NULL AND processed_at < ?)
+            OR (failed_at IS NOT NULL AND failed_at < ?)`,
+      )
+      .run(webhookCutoff, failedWebhookCutoff).changes;
 
-  const sessions = db
-    .prepare("DELETE FROM sessions WHERE expires_at < ?")
-    .run(now).changes;
+    const sessions = db
+      .prepare("DELETE FROM sessions WHERE expires_at < ?")
+      .run(now).changes;
 
-  const archiveJobs = db
-    .prepare(
-      `DELETE FROM archive_jobs
-       WHERE updated_at < ?
-         AND (
-           state IN ('error', 'unknown')
-           OR (
-             state = 'sent'
-             AND (message_id IS NULL OR NOT EXISTS(SELECT 1 FROM messages m WHERE m.id = archive_jobs.message_id AND m.deleted_at IS NULL))
-           )
-         )`,
-    )
-    .run(archiveJobCutoff).changes;
+    const archiveJobs = db
+      .prepare(
+        `DELETE FROM archive_jobs
+         WHERE updated_at < ?
+           AND (
+             state IN ('error', 'unknown')
+             OR (
+               state = 'sent'
+               AND (message_id IS NULL OR NOT EXISTS(SELECT 1 FROM messages m WHERE m.id = archive_jobs.message_id AND m.deleted_at IS NULL))
+             )
+           )`,
+      )
+      .run(archiveJobCutoff).changes;
 
-  return { webhooks, sessions, archiveJobs };
+    const outboxSent = db
+      .prepare(
+        "DELETE FROM outbox WHERE state = 'sent' AND available_at < ?",
+      )
+      .run(outboxSentCutoff).changes;
+
+    const archiveLinks = db
+      .prepare("DELETE FROM archive_links WHERE expires_at < ?")
+      .run(now).changes;
+
+    return { webhooks, sessions, archiveJobs, outboxSent, archiveLinks };
+  })();
 }
 
 export async function cleanupAttachments(
@@ -153,6 +169,10 @@ export async function backupDatabase(
 export function maintainDatabase(db: DB, now = Date.now()) {
   if (mediaBusy()) return;
   cleanupDatabaseTables(db, now);
-  db.pragma("wal_checkpoint(PASSIVE)");
+  try {
+    db.pragma("wal_checkpoint(TRUNCATE)");
+  } catch {
+    db.pragma("wal_checkpoint(PASSIVE)");
+  }
   db.pragma("optimize");
 }

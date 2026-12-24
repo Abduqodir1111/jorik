@@ -149,13 +149,14 @@ export class ArchiveSearchStore {
       const pairs = [
         ...new Set(
           Array.from(text)
-            .slice(0, 30)
+            .slice(0, 12)
             .map((letter, index, all) => letter + (all[index + 1] ?? ""))
             .filter((part) => part.length >= 2),
         ),
-      ];
+      ].slice(0, 10);
       const clauses = pairs.map(() => "folded LIKE ? ESCAPE '\\'");
       if (clauses.length) {
+        const fallbackCap = Math.min(cap, 400);
         const more = this.db
           .prepare(
             "SELECT * FROM archive_entries WHERE " +
@@ -164,7 +165,7 @@ export class ArchiveSearchStore {
               clauses.join(" OR ") +
               ") ORDER BY ABS(length(folded)-?),name LIMIT ?",
           )
-          .all(...args, ...pairs.map(like), text.length, cap) as Candidate[];
+          .all(...args, ...pairs.map(like), text.length, fallbackCap) as Candidate[];
         const known = new Set(rows.map((row) => row.id));
         for (const row of more)
           if (!known.has(row.id)) {

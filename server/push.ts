@@ -84,6 +84,7 @@ export class PushService {
       SELECT ?,p.endpoint,? FROM push_subscriptions p JOIN sessions s ON s.token_hash=p.session_hash WHERE s.expires_at>?`,
       )
       .run(messageId, Date.now(), Date.now());
+    void this.flush().catch(() => {});
   }
   flush() {
     if (this.closed) return Promise.resolve();
@@ -118,6 +119,7 @@ export class PushService {
       accountName: string;
       text: string;
     }>;
+    if (!jobs.length) return;
     const unreadChats = Number(
       (
         this.db
@@ -148,7 +150,7 @@ export class PushService {
                 vapidDetails: { subject: this.subject, ...this.keys },
                 TTL: 3600,
                 timeout: 10000,
-                urgency: "normal",
+                urgency: "high",
               },
             );
             this.db

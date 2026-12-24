@@ -1,6 +1,8 @@
 import LoginScreen from "./LoginScreen";
 import NavRail, { type NavPage } from "./NavRail";
-import { api } from "./api";
+import { ApiError, api } from "./api";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { reconcilePushSubscription } from "./useWebPush";
 import type { InboxSync } from "../shared/inbox-sync";
 import { compatibleImage } from "./image-upload";
 import { uploadVideoFile } from "./video-upload";
@@ -175,32 +177,48 @@ export default function App() {
   const inputRef = useRef<HTMLTextAreaElement>(null),
     fileInput = useRef<HTMLInputElement>(null);
   const [composerFocused, setComposerFocused] = useState(false);
-  const [composerViewport, setComposerViewport] = useState<{
-    height: number;
-    top: number;
-  }>();
   useEffect(() => {
-    if (!composerFocused) {
-      setComposerViewport(undefined);
-      if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
-      return;
-    }
+    const root = document.documentElement.style;
     const viewport = window.visualViewport;
-    const update = () => {
+    const isEditable = (el: EventTarget | null) =>
+      el instanceof HTMLInputElement ||
+      el instanceof HTMLTextAreaElement ||
+      (el instanceof HTMLElement && el.isContentEditable);
+    const clearVars = () => {
+      root.removeProperty("--visual-viewport-height");
+      root.removeProperty("--visual-viewport-top");
+      root.removeProperty("--chat-viewport-height");
+      root.removeProperty("--chat-viewport-top");
       if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
-      setComposerViewport({
-        height: viewport?.height ?? window.innerHeight,
-        top: viewport?.offsetTop ?? 0,
-      });
     };
-    update();
-    viewport?.addEventListener("resize", update);
-    viewport?.addEventListener("scroll", update);
-    window.addEventListener("resize", update);
+    const syncViewport = () => {
+      if (!viewport) return;
+      const focused = composerFocused || isEditable(document.activeElement);
+      if (!focused) {
+        clearVars();
+        return;
+      }
+      if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+      const height = `${Math.round(viewport.height)}px`;
+      const top = `${Math.round(viewport.offsetTop)}px`;
+      root.setProperty("--visual-viewport-height", height);
+      root.setProperty("--visual-viewport-top", top);
+      root.setProperty("--chat-viewport-height", height);
+      root.setProperty("--chat-viewport-top", top);
+    };
+    syncViewport();
+    viewport?.addEventListener("resize", syncViewport);
+    viewport?.addEventListener("scroll", syncViewport);
+    window.addEventListener("resize", syncViewport);
+    document.addEventListener("focusin", syncViewport);
+    document.addEventListener("focusout", syncViewport);
     return () => {
-      viewport?.removeEventListener("resize", update);
-      viewport?.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      viewport?.removeEventListener("resize", syncViewport);
+      viewport?.removeEventListener("scroll", syncViewport);
+      window.removeEventListener("resize", syncViewport);
+      document.removeEventListener("focusin", syncViewport);
+      document.removeEventListener("focusout", syncViewport);
+      clearVars();
     };
   }, [composerFocused]);
 
@@ -308,18 +326,56 @@ export default function App() {
   const draftSync = useRef<DraftSync | null>(null);
   if (!draftSync.current)
     draftSync.current = new DraftSync(async (id, value) => {
-      const response = await fetch(`/api/conversations/${id}/draft`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(value),
-      });
-      const data = await response.json();
-      if (!response.ok)
-        throw Object.assign(
-          new Error(data.error || "Не удалось сохранить черновик"),
-          { currentDraft: data.currentDraft },
-        );
-      return data;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15_000);
+      try {
+        const response = await fetch(`/api/conversations/${id}/draft`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(value),
+          signal: controller.signal,
+        });
+        const contentType = response.headers.get("content-type") || "";
+        if (!/application\/(?:[\w.+-]*\+)?json/i.test(contentType)) {
+          throw new ApiError(
+            "Сервер временно недоступен. Повторите попытку.",
+            response.status,
+          );
+        }
+        let data: {
+          version?: number;
+          error?: string;
+          currentDraft?: { text: string; version: number };
+        };
+        try {
+          data = await response.json();
+        } catch {
+          throw new ApiError(
+            "Сервер вернул неполный ответ. Повторите попытку.",
+            response.status,
+          );
+        }
+        if (!response.ok) {
+          throw Object.assign(
+            new ApiError(
+              data.error || "Не удалось сохранить черновик",
+              response.status,
+            ),
+            { currentDraft: data.currentDraft },
+          );
+        }
+        return { version: data.version ?? value.version };
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          throw new ApiError(
+            "Не удалось сохранить черновик: сервер не отвечает.",
+            0,
+          );
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
     });
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -328,13 +384,18 @@ export default function App() {
     },
     [],
   );
-  const report = useCallback(
-    (e: unknown) =>
-      setError(
-        e instanceof Error ? e.message : "Не удалось выполнить действие",
-      ),
-    [],
-  );
+  const report = useCallback((e: unknown) => {
+    if (e instanceof ApiError && e.status === 401) {
+      inboxSync.reset();
+      chatCache.current?.clear();
+      setAuth(false);
+      setError("");
+      return;
+    }
+    setError(
+      e instanceof Error ? e.message : "Не удалось выполнить действие",
+    );
+  }, []);
   const [manualUnreadId, setManualUnreadId] = useState<string | null>(null);
   const selectConversation = useCallback((id: string) => {
     setManualUnreadId(null);
@@ -544,10 +605,23 @@ export default function App() {
         historyRequests.current.delete(id);
     }
   }
+  const [pendingOpenConversationId, setPendingOpenConversationId] = useState<
+    string | null
+  >(() => {
+    try {
+      return new URL(window.location.href).searchParams.get("conversation");
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (!auth) return;
+    void reconcilePushSubscription().catch(() => {});
+  }, [auth]);
   useEffect(() => {
     if (!auth) return;
     const url = new URL(window.location.href);
-    const id = url.searchParams.get("conversation");
+    const id = pendingOpenConversationId || url.searchParams.get("conversation");
     if (!id || !conversations.some((c) => c.id === id)) return;
     setPage("inbox");
     setShowAllChats(true);
@@ -555,21 +629,26 @@ export default function App() {
     setUnread(false);
     setQ("");
     selectConversation(id);
-    url.searchParams.delete("conversation");
-    window.history.replaceState(null, "", url);
-  }, [auth, conversations, selectConversation]);
+    setPendingOpenConversationId(null);
+    if (url.searchParams.has("conversation")) {
+      url.searchParams.delete("conversation");
+      window.history.replaceState(null, "", url);
+    }
+  }, [auth, conversations, pendingOpenConversationId, selectConversation]);
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     const open = (event: MessageEvent) => {
       if (
-        event.origin !== window.location.origin ||
+        (event.origin && event.origin !== window.location.origin) ||
         event.data?.type !== "OPEN_CONVERSATION" ||
         typeof event.data.conversationId !== "string"
       )
         return;
+      const targetId = event.data.conversationId;
       const url = new URL(window.location.href);
-      url.searchParams.set("conversation", event.data.conversationId);
+      url.searchParams.set("conversation", targetId);
       window.history.replaceState(null, "", url);
+      setPendingOpenConversationId(targetId);
       if (auth) void refresh().catch(report);
     };
     navigator.serviceWorker.addEventListener("message", open);
@@ -654,8 +733,45 @@ export default function App() {
         if (active) acceptArchiveJobs(jobs);
       }
     });
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectAttempt = 0;
+    const clearReconnect = () => {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+    const scheduleReconnect = () => {
+      if (!active || reconnectTimer) return;
+      const base = Math.min(30_000, 1000 * Math.pow(2, reconnectAttempt));
+      reconnectAttempt = Math.min(reconnectAttempt + 1, 5);
+      const delay = base + Math.floor(Math.random() * 500);
+      reconnectTimer = setTimeout(async () => {
+        reconnectTimer = null;
+        if (!active) return;
+        try {
+          const status = await api<{ authenticated: boolean }>("/auth-status");
+          if (!active) return;
+          if (!status.authenticated) {
+            inboxSync.reset();
+            chatCache.current?.clear();
+            setAuth(false);
+            return;
+          }
+          connect();
+          void update().catch(report);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            report(err);
+            return;
+          }
+          scheduleReconnect();
+        }
+      }, delay);
+    };
     const connect = () => {
       if (!active) return;
+      clearReconnect();
       events?.close();
       const next = new EventSource("/api/events");
       events = next;
@@ -682,6 +798,7 @@ export default function App() {
       );
       next.onopen = () => {
         if (events !== next || !active) return;
+        reconnectAttempt = 0;
         jobsNeeded = true;
         setOnline(true);
         window.dispatchEvent(new Event("jorik:orders-changed"));
@@ -689,18 +806,29 @@ export default function App() {
       next.onerror = () => {
         if (events !== next || !active) return;
         setOnline(false);
+        if (next.readyState === EventSource.CLOSED) {
+          scheduleReconnect();
+        }
       };
-      next.onmessage = () => {
+      next.onmessage = (event) => {
         if (events !== next || !active) return;
         setOnline(true);
+        if (event.data === "connected") return;
         void update().catch(report);
       };
     };
+    let lastResumeAt = 0;
     const resume = () => {
       if (!active) return;
+      const now = Date.now();
+      if (now - lastResumeAt < 400) return;
+      lastResumeAt = now;
+      reconnectAttempt = 0;
       jobsNeeded = true;
       syncAppBadge(unreadChatsRef.current);
-      connect();
+      if (!events || events.readyState !== EventSource.OPEN) {
+        connect();
+      }
       void update().catch((e) => {
         console.warn("Resume sync failed", e);
         report(e);
@@ -718,6 +846,7 @@ export default function App() {
     window.addEventListener("online", resume);
     return () => {
       active = false;
+      clearReconnect();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("online", resume);
@@ -1311,14 +1440,6 @@ export default function App() {
   return (
     <div
       className={`app ${orderPanelOpen ? "has-order-panel" : ""} ${page === "inbox" ? "inbox-page" : ""} ${composerFocused && page === "inbox" && selected ? "composer-focused" : ""}`}
-      style={
-        composerFocused && composerViewport
-          ? ({
-              "--chat-viewport-height": `${composerViewport.height}px`,
-              "--chat-viewport-top": `${composerViewport.top}px`,
-            } as CSSProperties)
-          : undefined
-      }
     >
       <NavRail
         page={page}
@@ -2167,55 +2288,60 @@ export default function App() {
           />
         )}
         {ordersMounted && (
-          <Suspense fallback={null}>
-            <Orders
-              onOpenChat={(id) => {
-                setPage("inbox");
-                setSelected(id);
-              }}
-              accounts={accounts}
-              conversations={conversations}
-              visible={page === "orders"}
-              context={orderContext}
-              editOrder={orderToEdit}
-              openRequest={orderRequest}
-              closeRequest={orderCloseRequest}
-              onCloseRequest={() => {
-                setOrderContext(undefined);
-                setOrderToEdit(undefined);
-              }}
-              onPanelChange={setOrderPanelOpen}
-            />
-          </Suspense>
+          <ErrorBoundary inline fallbackTitle="Не удалось открыть заказы">
+            <Suspense fallback={null}>
+              <Orders
+                onOpenChat={(id) => {
+                  setPage("inbox");
+                  setSelected(id);
+                }}
+                accounts={accounts}
+                conversations={conversations}
+                visible={page === "orders"}
+                context={orderContext}
+                editOrder={orderToEdit}
+                openRequest={orderRequest}
+                closeRequest={orderCloseRequest}
+                onCloseRequest={() => {
+                  setOrderContext(undefined);
+                  setOrderToEdit(undefined);
+                }}
+                onPanelChange={setOrderPanelOpen}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
         {archiveMounted && (
-          <Suspense fallback={null}>
-            <ArchiveSearch
-              open={archiveOpen}
-              onClose={closeArchive}
-              onVideoJob={onVideoJob}
-              sendingEntries={archiveJobs
-                .filter(
-                  (j) =>
-                    !j.deleted &&
-                    j.conversationId === c?.id &&
-                    ["preparing", "queued", "sending"].includes(j.state),
-                )
-                .flatMap((j) => (j.entryId ? [j.entryId] : []))}
-              conversationId={c?.id}
-              chatName={
-                c
-                  ? `${c.username ? "@" + c.username.replace(/^@/, "") : c.name} (${a?.name || ""})`
-                  : undefined
-              }
-            />
-          </Suspense>
+          <ErrorBoundary inline fallbackTitle="Не удалось открыть архив">
+            <Suspense fallback={null}>
+              <ArchiveSearch
+                open={archiveOpen}
+                onClose={closeArchive}
+                onVideoJob={onVideoJob}
+                sendingEntries={archiveJobs
+                  .filter(
+                    (j) =>
+                      !j.deleted &&
+                      j.conversationId === c?.id &&
+                      ["preparing", "queued", "sending"].includes(j.state),
+                  )
+                  .flatMap((j) => (j.entryId ? [j.entryId] : []))}
+                conversationId={c?.id}
+                chatName={
+                  c
+                    ? `${c.username ? "@" + c.username.replace(/^@/, "") : c.name} (${a?.name || ""})`
+                    : undefined
+                }
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
         {page === "settings" && (
-          <Suspense
-            fallback={<p className="page-content">Загружаем настройки…</p>}
-          >
-            <SettingsView
+          <ErrorBoundary inline fallbackTitle="Не удалось открыть настройки">
+            <Suspense
+              fallback={<p className="page-content">Загружаем настройки…</p>}
+            >
+              <SettingsView
               accountsExpanded={accountsExpanded}
               onToggleAccounts={() => setAccountsExpanded((value) => !value)}
               accountsContent={
@@ -2379,7 +2505,8 @@ export default function App() {
               }}
               onLogout={localAccess ? undefined : () => setLogoutOpen(true)}
             />
-          </Suspense>
+            </Suspense>
+          </ErrorBoundary>
         )}
       </main>
       {logoutOpen && (

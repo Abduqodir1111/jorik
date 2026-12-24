@@ -376,7 +376,7 @@ export class TelegramIntegration {
           this.phoneCodeHash = undefined;
           this.loginOwner = undefined;
           this.stage = "phone";
-          void this.client?.destroy();
+          void this.client?.destroy().catch(() => {});
           this.setState(
             "unconfigured",
             "Время входа истекло. Введите номер ещё раз.",

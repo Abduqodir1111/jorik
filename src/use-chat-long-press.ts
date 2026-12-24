@@ -9,20 +9,22 @@ export function useChatLongPress(
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
+  const listenersActive = useRef(false);
+  const cancelRef = useRef<() => void>(() => {});
+  function detachWindowListeners() {
+    if (!listenersActive.current) return;
+    listenersActive.current = false;
+    window.removeEventListener("blur", cancelRef.current);
+    window.removeEventListener("scroll", cancelRef.current, true);
+  }
   function cancel() {
     clearTimeout(timer.current);
     timer.current = undefined;
     start.current = null;
+    detachWindowListeners();
   }
-  useEffect(() => {
-    window.addEventListener("blur", cancel);
-    window.addEventListener("scroll", cancel, true);
-    return () => {
-      cancel();
-      window.removeEventListener("blur", cancel);
-      window.removeEventListener("scroll", cancel, true);
-    };
-  }, []);
+  cancelRef.current = cancel;
+  useEffect(() => () => cancelRef.current(), []);
   return {
     onPointerDown(e: PointerEvent) {
       cancel();
@@ -30,9 +32,15 @@ export function useChatLongPress(
       if (!e.isPrimary || e.button !== 0 || e.pointerType === "mouse") return;
       const point = { x: e.clientX, y: e.clientY };
       start.current = { id: e.pointerId, ...point };
+      if (!listenersActive.current) {
+        listenersActive.current = true;
+        window.addEventListener("blur", cancelRef.current);
+        window.addEventListener("scroll", cancelRef.current, true);
+      }
       timer.current = setTimeout(() => {
         timer.current = undefined;
         suppressClick.current = true;
+        detachWindowListeners();
         callback.current(point);
       }, 500);
     },

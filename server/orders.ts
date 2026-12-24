@@ -239,7 +239,7 @@ export function registerOrders(app: FastifyInstance, store: Store) {
                 .all(phone, phone)
             : db
                 .prepare(
-                  "SELECT * FROM orders ORDER BY date DESC,created_at DESC",
+                  "SELECT * FROM orders ORDER BY date DESC,created_at DESC,id DESC LIMIT 500",
                 )
                 .all()
       ).map((r) => decode(r as Row));

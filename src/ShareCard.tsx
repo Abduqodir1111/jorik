@@ -15,7 +15,9 @@ export default function ShareCard({ attachment }: { attachment: Attachment }) {
   }, [attachment.mediaUrl, attachment.previewUrl, attachment.externalUrl]);
 
   const href =
-    attachment.externalUrl || "https://www.instagram.com/direct/inbox/";
+    attachment.externalUrl && /^https?:\/\//i.test(attachment.externalUrl)
+      ? attachment.externalUrl
+      : "https://www.instagram.com/direct/inbox/";
   const label =
     attachment.name ||
     (attachment.shareType === "reel"

@@ -1,5 +1,5 @@
 /* App-shell caching only: authenticated /api/* data must never enter Cache Storage. */
-const SHELL_CACHE = "jorik-shell-v13";
+const SHELL_CACHE = "jorik-shell-v14";
 const SHELL_URLS = [
   "/",
   "/manifest.webmanifest",
@@ -102,6 +102,11 @@ self.addEventListener("fetch", (event) => {
           const type = fresh.headers.get("content-type") || "";
           if (fresh.ok && type.includes("text/html")) {
             void cache.put("/", fresh.clone());
+            return fresh;
+          }
+          if (!fresh.ok) {
+            const cached = await cache.match("/");
+            if (cached) return cached;
           }
           return fresh;
         } catch (error) {
@@ -122,7 +127,10 @@ self.addEventListener("fetch", (event) => {
         const cached = await cache.match(event.request);
         if (cached) return cached;
         const res = await fetch(event.request);
-        if (res.ok) void cache.put(event.request, res.clone());
+        const type = res.headers.get("content-type") || "";
+        if (res.ok && !type.includes("text/html")) {
+          void cache.put(event.request, res.clone());
+        }
         return res;
       })(),
     );
@@ -201,17 +209,68 @@ self.addEventListener("notificationclick", (event) => {
         type: "window",
         includeUncontrolled: true,
       });
-      const client = windows.find(
-        (w) => new URL(w.url).origin === self.location.origin,
-      );
+      const isAppWindow = (w) => {
+        try {
+          const parsed = new URL(w.url);
+          if (parsed.origin !== self.location.origin) return false;
+          return (
+            parsed.pathname !== "/archive-open.html" &&
+            parsed.pathname !== "/privacy" &&
+            parsed.pathname !== "/data-deletion"
+          );
+        } catch {
+          return false;
+        }
+      };
+      const client = windows.find(isAppWindow);
       if (client) {
-        // Keep the current page and unsent drafts alive.
+        // Focus first so suspended iOS PWA windows wake up before receiving postMessage.
+        await client.focus().catch(() => {});
         client.postMessage({
           type: "OPEN_CONVERSATION",
           conversationId: url.searchParams.get("conversation"),
         });
-        await client.focus();
       } else await self.clients.openWindow(url.href);
+    })(),
+  );
+});
+
+function decodeVapidKey(value) {
+  const padded = value + "=".repeat((4 - (value.length % 4)) % 4);
+  const raw = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        let key = event.oldSubscription?.options?.applicationServerKey;
+        if (!key) {
+          const cfgRes = await fetch("/api/push/config", {
+            credentials: "include",
+            cache: "no-store",
+          });
+          if (!cfgRes.ok) return;
+          const cfg = await cfgRes.json();
+          if (typeof cfg?.publicKey !== "string" || !cfg.publicKey) return;
+          key = decodeVapidKey(cfg.publicKey);
+        }
+        const sub = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        });
+        await fetch("/api/push/subscriptions", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(sub.toJSON()),
+        });
+      } catch {
+        /* Best-effort background resubscribe; App.tsx reconciles on next open. */
+      }
     })(),
   );
 });

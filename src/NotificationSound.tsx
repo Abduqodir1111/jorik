@@ -46,7 +46,7 @@ export function useNotificationSound(authenticated = true) {
 
   useEffect(() => {
     if (!authenticated || !enabled) return;
-    const ctx = new AudioContext();
+    const ctx = context.current ?? new AudioContext();
     context.current = ctx;
     let active = true;
     loading.current = fetch("/audio/incoming.wav")

@@ -8,6 +8,11 @@ export function openDb(dataDir: string, mode: Mode) {
     recursive: true,
     mode: 0o700,
   });
+  const tmpDir = path.join(dataDir, "tmp");
+  fs.mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+  if (!process.env.SQLITE_TMPDIR) {
+    process.env.SQLITE_TMPDIR = tmpDir;
+  }
   const file = path.join(dataDir, `${mode}.sqlite`);
   const db = new Database(file);
   fs.chmodSync(file, 0o600);

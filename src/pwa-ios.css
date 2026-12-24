@@ -30,9 +30,17 @@ body {
   position: fixed;
   inset: 0;
   width: 100%;
-  height: 100dvh;
+  height: var(--visual-viewport-height, 100dvh);
+  top: var(--visual-viewport-top, 0px);
   overflow: hidden;
   overscroll-behavior: none;
+}
+
+@media (max-width: 767px) {
+  .order-drawer,
+  .archive-drawer {
+    max-height: var(--visual-viewport-height, 100dvh);
+  }
 }
 
 /* Only dedicated scroll containers scroll; never rubber-band the whole shell. */

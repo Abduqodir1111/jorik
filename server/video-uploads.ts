@@ -7,6 +7,7 @@ import type { FastifyInstance } from "fastify";
 import type { DB } from "./db.js";
 import type { Store } from "./store.js";
 import { HttpError } from "./http-error.js";
+import { createSemaphore } from "./semaphore.js";
 import {
   MAX_TELEGRAM_VIDEO_BYTES,
   maxVideoBytesForPlatform,
@@ -170,6 +171,8 @@ export function registerVideoUploadRoutes(
   dataDir: string,
 ) {
   const dir = videoUploadsDir(dataDir);
+  const uploadSlot = createSemaphore(2, 15000);
+  const MIN_FREE_BYTES = 256 * 1024 * 1024;
 
   app.register(async (scope) => {
     const passThrough = (
@@ -218,9 +221,30 @@ export function registerVideoUploadRoutes(
         }
 
         await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+        try {
+          const stat = await fs.statfs(dir);
+          const freeBytes = Number(stat.bavail) * Number(stat.bsize);
+          if (
+            Number.isFinite(freeBytes) &&
+            freeBytes < Math.max(MIN_FREE_BYTES, maxBytes * 2)
+          ) {
+            throw Object.assign(
+              new HttpError("Недостаточно свободного места на диске для загрузки видео."),
+              { statusCode: 507 },
+            );
+          }
+        } catch (err) {
+          if (err instanceof HttpError) throw err;
+        }
+
+        const release = await uploadSlot();
         const id = randomUUID();
         const partPath = path.join(dir, `${id}.part`);
         const writer = createWriteStream(partPath, { mode: 0o600 });
+        let writeError: Error | null = null;
+        writer.on("error", (err) => {
+          if (!writeError) writeError = err;
+        });
 
         let totalBytes = 0;
         let headChunks: Buffer[] = [];
@@ -232,15 +256,26 @@ export function registerVideoUploadRoutes(
             }
           | undefined;
 
-        const writeChunk = (chunk: Buffer) =>
-          new Promise<void>((resolve, reject) => {
-            if (!writer.write(chunk)) {
-              writer.once("drain", resolve);
-              writer.once("error", reject);
-            } else {
+        const writeChunk = (chunk: Buffer) => {
+          if (writeError) return Promise.reject(writeError);
+          if (writer.write(chunk)) return Promise.resolve();
+          return new Promise<void>((resolve, reject) => {
+            const onDrain = () => {
+              cleanup();
               resolve();
-            }
+            };
+            const onError = (err: Error) => {
+              cleanup();
+              reject(err);
+            };
+            const cleanup = () => {
+              writer.off("drain", onDrain);
+              writer.off("error", onError);
+            };
+            writer.once("drain", onDrain);
+            writer.once("error", onError);
           });
+        };
 
         try {
           for await (const rawChunk of stream) {
@@ -270,8 +305,18 @@ export function registerVideoUploadRoutes(
           }
 
           await new Promise<void>((resolve, reject) => {
-            writer.once("error", reject);
-            writer.end(() => resolve());
+            if (writeError) return reject(writeError);
+            const onError = (err: Error) => {
+              writer.off("finish", onFinish);
+              reject(err);
+            };
+            const onFinish = () => {
+              writer.off("error", onError);
+              resolve();
+            };
+            writer.once("error", onError);
+            writer.once("finish", onFinish);
+            writer.end();
           });
 
           if (!totalBytes) {
@@ -354,6 +399,8 @@ export function registerVideoUploadRoutes(
             }),
           );
           throw error;
+        } finally {
+          release();
         }
       },
     );

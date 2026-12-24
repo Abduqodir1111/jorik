@@ -337,20 +337,103 @@ export class CourierSyncService {
       updated_at: string;
     };
 
+    const isAllowedGoogleHost = (rawUrl: string) => {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== "https:") return false;
+        const host = parsed.hostname.toLowerCase();
+        return (
+          host === "docs.google.com" ||
+          host === "googleusercontent.com" ||
+          host.endsWith(".googleusercontent.com")
+        );
+      } catch {
+        return false;
+      }
+    };
+    const fetchBoundedGoogle = async (
+      initialUrl: string,
+      headers: Record<string, string>,
+      maxBytes: number,
+    ): Promise<{ ok: boolean; status: number; contentType: string; text: string }> => {
+      let currentUrl = initialUrl;
+      for (let hop = 0; hop < 6; hop++) {
+        if (!isAllowedGoogleHost(currentUrl)) {
+          throw new Error("Недопустимый редирект при загрузке Google Таблицы");
+        }
+        const res = await this.fetcher(currentUrl, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000),
+          headers,
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get("location");
+          await res.body?.cancel().catch(() => {});
+          if (!location) {
+            return { ok: false, status: res.status, contentType: "", text: "" };
+          }
+          currentUrl = new URL(location, currentUrl).toString();
+          continue;
+        }
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          return { ok: false, status: res.status, contentType, text: "" };
+        }
+        const reader = res.body?.getReader();
+        if (!reader) {
+          const text = await res.text();
+          if (Buffer.byteLength(text, "utf8") > maxBytes) {
+            throw new Error("Ответ Google Таблицы превышает допустимый размер");
+          }
+          return { ok: true, status: res.status, contentType, text };
+        }
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            total += value.byteLength;
+            if (total > maxBytes) {
+              await reader.cancel().catch(() => {});
+              throw new Error("Ответ Google Таблицы превышает допустимый размер");
+            }
+            chunks.push(value);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        return {
+          ok: true,
+          status: res.status,
+          contentType,
+          text: new TextDecoder("utf-8").decode(merged),
+        };
+      }
+      throw new Error("Слишком много редиректов при загрузке Google Таблицы");
+    };
+
     // Resolve sheetName -> gid from /htmlview so we can use /export?format=csv&gid=...
     // Unlike /gviz/tq, /export?format=csv never blanks out string cells (e.g. "941235426, 946969453")
     // in columns that mostly contain numeric phone values.
     let sheetGids = new Map<string, string>();
     try {
       const htmlUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/htmlview`;
-      const htmlRes = await this.fetcher(htmlUrl, {
-        redirect: "follow",
-        signal: AbortSignal.timeout(10000),
-        headers: { "User-Agent": "Jorik-CourierSync/1.0" },
-      });
+      const htmlRes = await fetchBoundedGoogle(
+        htmlUrl,
+        { "User-Agent": "Jorik-CourierSync/1.0" },
+        4 * 1024 * 1024,
+      );
       if (htmlRes.ok) {
-        const html = await htmlRes.text();
-        sheetGids = extractSheetGidsFromHtml(html);
+        sheetGids = extractSheetGidsFromHtml(htmlRes.text);
       }
     } catch {
       // Fallback to gviz/tq per sheet below
@@ -371,22 +454,22 @@ export class CourierSyncService {
         : `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(sheetName)}`;
       let csvText: string;
       try {
-        const res = await this.fetcher(csvUrl, {
-          redirect: "follow",
-          signal: AbortSignal.timeout(10000),
-          headers: {
+        const res = await fetchBoundedGoogle(
+          csvUrl,
+          {
             "User-Agent": "Jorik-CourierSync/1.0",
             Accept: "text/csv, text/plain, */*",
           },
-        });
+          4 * 1024 * 1024,
+        );
         if (!res.ok) {
           // Missing sheet tab or temporary 404/400 -> skip silently
           if ([400, 404].includes(res.status)) continue;
           lastError = `Google Sheets вернул статус ${res.status}`;
           continue;
         }
-        const contentType = (res.headers.get("content-type") || "").toLowerCase();
-        csvText = await res.text();
+        const contentType = res.contentType;
+        csvText = res.text;
         if (
           contentType.includes("text/html") ||
           /^\s*<!doctype\s+html|^\s*<html/i.test(csvText)

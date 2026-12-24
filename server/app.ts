@@ -56,7 +56,11 @@ export async function createApp(opts: {
   instagram3?: InstagramOptions;
   metaWebhook?: { verifyToken: string; appSecret: string };
 }) {
-  const app = Fastify({ logger: false, bodyLimit: 65536 });
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 65536,
+    trustProxy: ["127.0.0.1", "::1"],
+  });
   app.get("/sw.js", async (_req, reply) =>
     reply
       .header("Cache-Control", "no-store")
@@ -289,7 +293,7 @@ export async function createApp(opts: {
         "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
       )
       .header(
-        "Content-Security-Policy-Report-Only",
+        "Content-Security-Policy",
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; font-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
       );
     if (sessionCookie.secure)
@@ -735,19 +739,13 @@ export async function createApp(opts: {
     const { q } = z.object({ q: z.string().trim().max(200) }).parse(req.query);
     if (!q) return { ids: [] };
     const folded = q.toLocaleLowerCase("ru");
-    const rows = (
-      Array.from(folded).length >= 3
-        ? db
-            .prepare(
-              "SELECT DISTINCT m.conversation_id AS id FROM messages_fts JOIN messages m ON m.rowid=messages_fts.rowid WHERE messages_fts MATCH ? AND m.deleted_at IS NULL",
-            )
-            .all('"' + folded.replace(/"/g, '""') + '"')
-        : db
-            .prepare(
-              "SELECT DISTINCT conversation_id AS id FROM messages WHERE deleted_at IS NULL AND instr(search_fold(text),?) > 0",
-            )
-            .all(folded)
-    ) as { id: string }[];
+    // Trigram FTS5 requires >= 3 characters; avoid full-table JS UDF scans for 1-2 char queries.
+    if (Array.from(folded).length < 3) return { ids: [] };
+    const rows = db
+      .prepare(
+        "SELECT DISTINCT m.conversation_id AS id FROM messages_fts JOIN messages m ON m.rowid=messages_fts.rowid WHERE messages_fts MATCH ? AND m.deleted_at IS NULL",
+      )
+      .all('"' + folded.replace(/"/g, '""') + '"') as { id: string }[];
     return { ids: rows.map((row) => row.id) };
   });
   app.get<{ Params: { id: string } }>(
@@ -1110,12 +1108,14 @@ export async function createApp(opts: {
     },
   );
   registerEventRoutes(app, { db, clients, localAccess: opts.localAccess });
-  await app.register(staticFiles, {
-    root: path.join(opts.dataDir, "attachments"),
-    prefix: "/api/files/",
-    decorateReply: false,
-    index: false,
-  });
+  if (opts.mode === "demo") {
+    await app.register(staticFiles, {
+      root: path.join(opts.dataDir, "attachments"),
+      prefix: "/api/files/",
+      decorateReply: false,
+      index: false,
+    });
+  }
   if (existsSync(path.resolve("dist"))) {
     await app.register(staticFiles, {
       root: path.resolve("dist"),
@@ -1136,11 +1136,27 @@ export async function createApp(opts: {
         );
       },
     });
-    app.setNotFoundHandler((req, reply) =>
-      req.url.startsWith("/api/")
-        ? reply.code(404).send({ error: "Маршрут не найден" })
-        : reply.sendFile("index.html"),
-    );
+    app.setNotFoundHandler((req, reply) => {
+      const cleanPath = (req.url || "").split("?")[0];
+      if (cleanPath.startsWith("/api/")) {
+        return reply.code(404).send({ error: "Маршрут не найден" });
+      }
+      if (
+        cleanPath.startsWith("/assets/") ||
+        cleanPath === "/sw.js" ||
+        cleanPath === "/manifest.webmanifest" ||
+        /\.(?:js|mjs|css|map|png|jpe?g|webp|svg|ico|woff2?|json|wav|mp4|webm)$/i.test(
+          cleanPath,
+        )
+      ) {
+        return reply
+          .code(404)
+          .header("Cache-Control", "no-store")
+          .type("text/plain; charset=utf-8")
+          .send("Not Found");
+      }
+      return reply.sendFile("index.html");
+    });
   }
   const messageWorker =
     opts.worker === false
@@ -1206,6 +1222,7 @@ export async function createApp(opts: {
             .flush()
             .catch(() => console.warn("Web Push queue unavailable"));
         }, 5000);
+  pushTimer?.unref();
   const courierTimer =
     opts.worker === false
       ? undefined
@@ -1229,8 +1246,8 @@ export async function createApp(opts: {
     inbox.close();
     messageWorker?.close();
     for (const c of clients) c.end();
-    await Promise.all([...telegrams.values()].map((t) => t.close()));
-    await Promise.all([...instagrams.values()].map((i) => i.close()));
+    await Promise.allSettled([...telegrams.values()].map((t) => t.close()));
+    await Promise.allSettled([...instagrams.values()].map((i) => i.close()));
   });
   app.addHook("onClose", async () => {
     messageWorker?.close();
