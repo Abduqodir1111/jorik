@@ -628,3 +628,115 @@ test("Instagram forwarded own post/Reel enriches via Graph API and streams video
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test("Instagram auto-generated phone card after phone message is ignored while other messages are preserved", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jorik-ig-phone-card-"));
+  const db = openDb(dir, "real");
+  const store = new Store(db);
+  const ig = new InstagramIntegration(store, {
+    accountId: "instagram-1",
+    token: "test-token",
+    receiveMode: "webhook",
+    fetcher: (async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/me")) {
+        return Response.json({
+          id: "page-1",
+          instagram_business_account: { id: "shop-1", username: "storebooks.uz" },
+        });
+      }
+      return Response.json({ data: [] });
+    }) as typeof fetch,
+  });
+
+  try {
+    await ig.sync();
+    const t0 = Date.now() - 60_000;
+
+    // 1. Customer sends address + phone number
+    ig.receiveWebhook({
+      id: "shop-1",
+      messaging: [
+        {
+          sender: { id: "cust-1" },
+          recipient: { id: "shop-1" },
+          timestamp: t0,
+          message: {
+            mid: "m-phone-text",
+            text: "Для доставки: Кибрайская 36, тел +998 94 645 57 07",
+          },
+        },
+        // 2. 670ms later: Meta auto-generates empty phone card -> MUST be ignored
+        {
+          sender: { id: "cust-1" },
+          recipient: { id: "shop-1" },
+          timestamp: t0 + 670,
+          message: {
+            mid: "m-auto-phone-card",
+            attachments: [],
+          },
+        },
+        // 3. 900ms later: Customer sends a real photo -> MUST be saved
+        {
+          sender: { id: "cust-1" },
+          recipient: { id: "shop-1" },
+          timestamp: t0 + 900,
+          message: {
+            mid: "m-real-photo",
+            attachments: [
+              {
+                type: "image",
+                payload: { url: "https://lookaside.fbsbx.com/photo.jpg" },
+              },
+            ],
+          },
+        },
+        // 4. 10s later: Real unsupported attachment (e.g. Live Location) -> MUST be saved
+        {
+          sender: { id: "cust-1" },
+          recipient: { id: "shop-1" },
+          timestamp: t0 + 10_000,
+          message: {
+            mid: "m-real-unsupported",
+            attachments: [],
+          },
+        },
+        // 5. Text without phone number + empty attachment 500ms later -> MUST be saved
+        {
+          sender: { id: "cust-1" },
+          recipient: { id: "shop-1" },
+          timestamp: t0 + 20_000,
+          message: {
+            mid: "m-plain-text",
+            text: "Ок, сейчас скину",
+          },
+        },
+        {
+          sender: { id: "cust-1" },
+          recipient: { id: "shop-1" },
+          timestamp: t0 + 20_500,
+          message: {
+            mid: "m-unsupported-after-plain",
+            attachments: [],
+          },
+        },
+      ],
+    });
+
+    const conv = store.conversations()[0];
+    const msgs = store.messages(conv.id);
+    const mids = msgs.map((m) => m.externalId);
+    assert.deepEqual(mids, [
+      "m-phone-text",
+      "m-real-photo",
+      "m-real-unsupported",
+      "m-plain-text",
+      "m-unsupported-after-plain",
+    ]);
+  } finally {
+    await ig.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

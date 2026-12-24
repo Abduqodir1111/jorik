@@ -1,9 +1,10 @@
 import StoreBadge from "./StoreBadge";
 import { memo } from "react";
+import { Pin } from "lucide-react";
 import type { Account, Conversation } from "../shared/types";
 import Avatar from "./Avatar";
 import PlatformIcon from "./PlatformIcon";
-import { time } from "./message-format";
+import { conversationTime } from "./message-format";
 import { useChatLongPress } from "./use-chat-long-press";
 export default memo(function ConversationRow({
   conversation: c,
@@ -20,18 +21,25 @@ export default memo(function ConversationRow({
   selected: boolean;
   draft: string;
   onSelect: (id: string) => void;
-  onOpenMenu: (conversation: Conversation) => void;
+  onOpenMenu: (conversation: Conversation, x: number, y: number) => void;
 }) {
-  const { consumeClick, ...hold } = useChatLongPress(() => onOpenMenu(c));
+  const { consumeClick, ...hold } = useChatLongPress(({ x, y }) =>
+    onOpenMenu(c, x, y),
+  );
   return (
     <button
       {...hold}
       className={
         "conversation " +
         (selected ? "selected " : "") +
-        (c.unread > 0 ? "is-unread" : "")
+        (c.unread > 0 ? "is-unread " : "") +
+        (c.pinnedAt ? "is-pinned" : "")
       }
       key={c.id}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onOpenMenu(c, e.clientX, e.clientY);
+      }}
       onClick={(e) => {
         if (consumeClick()) {
           e.preventDefault();
@@ -52,7 +60,7 @@ export default memo(function ConversationRow({
             <StoreBadge name={a.name} color={a.color} />
             <b>{c.username ? "@" + c.username.replace(/^@/, "") : c.name}</b>
           </div>
-          <time>{time(c.updatedAt)}</time>
+          <time>{conversationTime(c.updatedAt)}</time>
         </div>
         {c.stage && (
           <span className={"stage-badge stage-" + c.stage}>
@@ -70,7 +78,20 @@ export default memo(function ConversationRow({
               c.preview
             )}
           </span>
-          {c.unread > 0 && <b className="unread">{c.unread}</b>}
+          {(c.pinnedAt || c.unread > 0) && (
+            <div className="conversation-badges">
+              {c.pinnedAt && (
+                <span
+                  className="conversation-pin"
+                  title="Закреплён"
+                  aria-label="Закреплён"
+                >
+                  <Pin size={13} aria-hidden="true" />
+                </span>
+              )}
+              {c.unread > 0 && <b className="unread">{c.unread}</b>}
+            </div>
+          )}
         </div>
       </div>
     </button>

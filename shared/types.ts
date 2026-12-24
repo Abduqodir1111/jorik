@@ -45,6 +45,7 @@ export interface Conversation {
   draft: string;
   draftVersion?: number;
   deletedAt?: string | null;
+  pinnedAt?: string | null;
   hasRefusal?: boolean;
   refusalNote?: string | null;
 }

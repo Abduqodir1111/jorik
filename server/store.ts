@@ -14,7 +14,7 @@ import {
   type IncomingEvent,
   type Adapter,
 } from "./adapters.js";
-const conversationSelect = `SELECT c.id,c.account_id AS accountId,c.external_id AS externalId,c.name,c.username,c.stage,c.unread,(c.unread>0) AS needsReply,c.updated_at AS updatedAt,c.draft,c.draft_version AS draftVersion,c.deleted_at AS deletedAt,EXISTS(SELECT 1 FROM customer_refusals cr WHERE cr.conversation_id=c.id) AS hasRefusal,(SELECT cr.note FROM customer_refusals cr WHERE cr.conversation_id=c.id ORDER BY cr.created_at DESC LIMIT 1) AS refusalNote,(SELECT MAX(created_at) FROM messages WHERE conversation_id=c.id AND direction='in') AS lastIncomingAt,COALESCE((SELECT text FROM messages WHERE conversation_id=c.id AND deleted_at IS NULL ORDER BY created_at DESC,rowid DESC LIMIT 1),'') AS preview FROM conversations c`;
+const conversationSelect = `SELECT c.id,c.account_id AS accountId,c.external_id AS externalId,c.name,c.username,c.stage,c.unread,(c.unread>0) AS needsReply,c.updated_at AS updatedAt,c.draft,c.draft_version AS draftVersion,c.deleted_at AS deletedAt,c.pinned_at AS pinnedAt,EXISTS(SELECT 1 FROM customer_refusals cr WHERE cr.conversation_id=c.id) AS hasRefusal,(SELECT cr.note FROM customer_refusals cr WHERE cr.conversation_id=c.id ORDER BY cr.created_at DESC LIMIT 1) AS refusalNote,(SELECT MAX(created_at) FROM messages WHERE conversation_id=c.id AND direction='in') AS lastIncomingAt,COALESCE((SELECT text FROM messages WHERE conversation_id=c.id AND deleted_at IS NULL ORDER BY created_at DESC,rowid DESC LIMIT 1),'') AS preview FROM conversations c`;
 export class Store {
   constructor(
     public db: DB,
@@ -103,7 +103,7 @@ export class Store {
       this.db
         .prepare(
           conversationSelect +
-            " WHERE c.deleted_at IS NULL ORDER BY c.updated_at DESC,c.id ASC",
+            " WHERE c.deleted_at IS NULL ORDER BY (c.pinned_at IS NOT NULL) DESC,c.pinned_at DESC,c.updated_at DESC,c.id ASC",
         )
         .all() as Conversation[]
     ).map((c) => ({
@@ -111,6 +111,15 @@ export class Store {
       needsReply: c.unread > 0,
       hasRefusal: Boolean(c.hasRefusal),
     }));
+  }
+  pinConversation(id: string, pinned: boolean): Conversation {
+    this.conversation(id);
+    const pinnedAt = pinned ? new Date().toISOString() : null;
+    this.db
+      .prepare("UPDATE conversations SET pinned_at=? WHERE id=?")
+      .run(pinnedAt, id);
+    this.changed();
+    return this.conversation(id);
   }
   conversation(id: string) {
     const c = this.db.prepare(conversationSelect + " WHERE c.id=?").get(id) as

@@ -904,6 +904,19 @@ export async function createApp(opts: {
     },
   );
   app.post<{ Params: { id: string } }>(
+    "/api/conversations/:id/pin",
+    async (req) => {
+      const { pinned } = z.object({ pinned: z.boolean() }).strict().parse(req.body);
+      const conversation = store.pinConversation(req.params.id, pinned);
+      publish();
+      return {
+        ok: true,
+        pinned: Boolean(conversation.pinnedAt),
+        pinnedAt: conversation.pinnedAt ?? null,
+      };
+    },
+  );
+  app.post<{ Params: { id: string } }>(
     "/api/conversations/:id/messages",
     async (req) => {
       const b = z

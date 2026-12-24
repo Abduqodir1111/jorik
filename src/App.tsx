@@ -11,10 +11,8 @@ import {
 } from "../shared/video";
 import { replyPreview } from "./message-content";
 import { InboxSyncClient } from "./inbox-sync";
-import {
-  ConversationActions,
-  DeleteConversationDialog,
-} from "./ConversationTrash";
+import { DeleteConversationDialog } from "./ConversationTrash";
+import ConversationContextMenu from "./ConversationContextMenu";
 import { DraftSync } from "./draft-sync";
 const ArchiveSearch = lazy(() => import("./ArchiveSearch"));
 import { quickReplyHotkey, nextTemplateIndex } from "../shared/quick-replies";
@@ -229,8 +227,16 @@ export default function App() {
   const [deletionTarget, setDeletionTarget] = useState<Conversation | null>(
     null,
   );
-  const [conversationMenu, setConversationMenu] = useState<Conversation | null>(
-    null,
+  const [conversationMenu, setConversationMenu] = useState<{
+    conversation: Conversation;
+    x: number;
+    y: number;
+  } | null>(null);
+  const openConversationMenu = useCallback(
+    (conversation: Conversation, x: number, y: number) => {
+      setConversationMenu({ conversation, x, y });
+    },
+    [],
   );
   const [archiveJobs, setArchiveJobs] = useState<ArchiveJob[]>([]);
   const acceptArchiveJobs = useCallback((jobs: ArchiveJob[]) => {
@@ -473,7 +479,13 @@ export default function App() {
       s.conversations.map((item: Conversation) => item.id),
     );
     chatCache.current?.retain(visibleIds);
-    setConversationMenu((old) => (old && !visibleIds.has(old.id) ? null : old));
+    setConversationMenu((old) => {
+      if (!old) return null;
+      const fresh = s.conversations.find(
+        (item: Conversation) => item.id === old.conversation.id,
+      );
+      return fresh ? { ...old, conversation: fresh } : null;
+    });
     if (selectedRef.current && !visibleIds.has(selectedRef.current)) {
       selectedRef.current = null;
       setSelected(null);
@@ -1065,6 +1077,7 @@ export default function App() {
     [],
   );
   const markUnreadLock = useRef(new Set<string>());
+  const pinLock = useRef(new Set<string>());
   const actionLock = useRef(false);
   async function markUnread(id: string) {
     if (markUnreadLock.current.has(id)) return;
@@ -1083,6 +1096,33 @@ export default function App() {
       report(e);
     } finally {
       markUnreadLock.current.delete(id);
+    }
+  }
+  async function markRead(id: string) {
+    if (markUnreadLock.current.has(id)) return;
+    markUnreadLock.current.add(id);
+    if (selectedRef.current === id) {
+      setManualUnreadId((current) => (current === id ? null : current));
+    }
+    try {
+      await api(`/conversations/${id}/read`, "POST", { unread: false });
+      await refresh();
+    } catch (e) {
+      report(e);
+    } finally {
+      markUnreadLock.current.delete(id);
+    }
+  }
+  async function togglePin(id: string, pinned: boolean) {
+    if (pinLock.current.has(id)) return;
+    pinLock.current.add(id);
+    try {
+      await api(`/conversations/${id}/pin`, "POST", { pinned });
+      await refresh();
+    } catch (e) {
+      report(e);
+    } finally {
+      pinLock.current.delete(id);
     }
   }
   async function action(fn: () => Promise<unknown>) {
@@ -1432,7 +1472,7 @@ export default function App() {
                     selected={selected === c.id}
                     draft={drafts[c.id] ?? ""}
                     onSelect={selectConversation}
-                    onOpenMenu={setConversationMenu}
+                    onOpenMenu={openConversationMenu}
                   />
                 ) : null;
               })}
@@ -2102,19 +2142,16 @@ export default function App() {
           )}
         </div>
         {conversationMenu && (
-          <ConversationActions
-            conversation={conversationMenu}
+          <ConversationContextMenu
+            conversation={conversationMenu.conversation}
+            x={conversationMenu.x}
+            y={conversationMenu.y}
             onClose={() => setConversationMenu(null)}
-            onMarkUnread={async () => {
-              const targetId = conversationMenu.id;
-              setConversationMenu(null);
-              await markUnread(targetId);
+            onToggleUnread={async (id, nextUnread) => {
+              if (nextUnread) await markUnread(id);
+              else await markRead(id);
             }}
-            onDelete={async () => {
-              await flushDrafts();
-              setConversationMenu(null);
-              setDeletionTarget(conversationMenu);
-            }}
+            onTogglePin={togglePin}
           />
         )}
         {deletionTarget && (

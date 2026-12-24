@@ -562,6 +562,30 @@ export class InstagramIntegration {
             "SELECT id FROM messages WHERE conversation_id=? AND (external_id=? OR instagram_key=?) LIMIT 1",
           )
           .get(id, m.id, key) as { id: string } | undefined;
+        if (
+          !out &&
+          !previous &&
+          !(m.message && m.message.trim()) &&
+          instagramAttachments(m.attachments?.data, "probe").length === 0
+        ) {
+          const prev = db
+            .prepare(
+              "SELECT text,created_at FROM messages WHERE conversation_id=? AND direction='in' AND deleted_at IS NULL AND created_at<=? ORDER BY created_at DESC,rowid DESC LIMIT 1",
+            )
+            .get(id, new Date(created.getTime() + 1000).toISOString()) as
+            | { text: string; created_at: string }
+            | undefined;
+          if (prev) {
+            const deltaMs = created.getTime() - Date.parse(prev.created_at);
+            if (
+              deltaMs >= -1000 &&
+              deltaMs <= 3000 &&
+              /\d{9,}/.test(prev.text.replace(/[\s\-()+]/g, ""))
+            ) {
+              continue;
+            }
+          }
+        }
         const inserted = previous
           ? { changes: 0 }
           : db
