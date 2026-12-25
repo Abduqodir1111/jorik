@@ -109,7 +109,27 @@ export function registerArchive(
           account,
           identity.key,
         );
-        // Metadata lookup only: no ffprobe/ffmpeg when Telegram already has it.
+        const reusedInstagram = !reused
+          ? (store.db
+              .prepare(
+                "SELECT a.attachment_id, i.page_id FROM instagram_video_attachments a JOIN instagram_identity i ON i.page_id=a.page_id WHERE i.account_id=? AND a.sha256=?",
+              )
+              .get(account, identity.key) as
+              | { attachment_id: string; page_id: string }
+              | undefined)
+          : undefined;
+        if (reusedInstagram) {
+          console.info(
+            "cache_hit_attachment_id",
+            JSON.stringify({
+              stage: "prepare",
+              account,
+              pageId: reusedInstagram.page_id,
+              sha256: identity.key,
+            }),
+          );
+        }
+        // Metadata lookup only: no ffprobe/ffmpeg/Cloudinary when Telegram or Instagram already has it.
         const v = reused
           ? {
               file: identity.file,
@@ -118,7 +138,15 @@ export function registerArchive(
               width: reused.width,
               height: reused.height,
             }
-          : await video.prepare(row.entry_id, true);
+          : reusedInstagram
+            ? {
+                file: identity.file,
+                size: 0,
+                duration: 0,
+                width: 0,
+                height: 0,
+              }
+            : await video.prepare(row.entry_id, true);
         if ((await video.identity(row.entry_id)).key !== identity.key)
           throw new HttpError("Видео в архиве изменилось. Повторите отправку.");
         if (stopped) return;

@@ -521,11 +521,37 @@ export async function createApp(opts: {
         req.params.id,
         req.query.compatible === "1",
       );
-      return reply
+      reply
         .type(mime)
+        .header("Accept-Ranges", "bytes")
         .header("Cache-Control", "private, max-age=3600")
-        .header("X-Content-Type-Options", "nosniff")
-        .send(bytes);
+        .header("X-Content-Type-Options", "nosniff");
+      const rangeHeader = req.headers.range;
+      if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+        const [rawStart, rawEnd] = rangeHeader.slice(6).split("-");
+        const total = bytes.length;
+        const start = rawStart ? Number(rawStart) : Math.max(0, total - Number(rawEnd || 0));
+        const end = rawEnd ? Math.min(total - 1, Number(rawEnd)) : total - 1;
+        if (
+          Number.isFinite(start) &&
+          Number.isFinite(end) &&
+          start >= 0 &&
+          start <= end &&
+          start < total
+        ) {
+          const chunk = bytes.subarray(start, end + 1);
+          return reply
+            .code(206)
+            .header("Content-Range", `bytes ${start}-${end}/${total}`)
+            .header("Content-Length", String(chunk.length))
+            .send(chunk);
+        }
+        return reply
+          .code(416)
+          .header("Content-Range", `bytes */${total}`)
+          .send();
+      }
+      return reply.header("Content-Length", String(bytes.length)).send(bytes);
     },
   );
   app.get<{ Params: { id: string } }>(
@@ -934,7 +960,7 @@ export async function createApp(opts: {
         throw new HttpError("Добавьте текст, фото или видео.");
       const id = store.enqueue(req.params.id, b.text, b.key, b);
       publish();
-      return { id };
+      return { id, message: store.message(req.params.id, id) };
     },
   );
 

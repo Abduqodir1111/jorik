@@ -12,6 +12,12 @@ import { promisify } from "node:util";
 import { mediaGate } from "./media-gate.js";
 import { pruneArchiveCache } from "./archive-cache.js";
 import type { ArchiveIndex } from "./archive-index.js";
+import {
+  loadCloudinaryConfig,
+  MAX_OUTPUT_VIDEO_BYTES,
+  transcodeVideoViaCloudinary,
+  type CloudinaryConfig,
+} from "./cloudinary-video.js";
 const run = promisify(execFile);
 export interface PreparedVideo {
   file: string;
@@ -27,7 +33,7 @@ class ProbeOutputError extends Error {
     super("Не удалось прочитать сведения о видео. Повторите подготовку позже.");
   }
 }
-export function parseVideoMetadata(stdout: string) {
+export function parseVideoMetadata(stdout: string, allowHighRes = false) {
   if (!stdout.trim()) throw new ProbeOutputError("empty");
   let p: any;
   try {
@@ -50,12 +56,12 @@ export function parseVideoMetadata(stdout: string) {
     !v ||
     !Number.isFinite(duration) ||
     duration <= 0 ||
-    duration > 180 ||
+    (!allowHighRes && duration > 180) ||
     !Number.isSafeInteger(width) ||
     width <= 0 ||
     !Number.isSafeInteger(height) ||
     height <= 0 ||
-    width * height > 2100000
+    (!allowHighRes && width * height > 2100000)
   )
     throw new Error(
       "Для этого NAS: видео до 3 минут и Full HD (1920×1080 или 1080×1920). Видео 4K сначала уменьшите на компьютере.",
@@ -77,6 +83,10 @@ export function parseVideoMetadata(stdout: string) {
     sar: v.sample_aspect_ratio,
     audio: p.streams.find((s: any) => s?.codec_type === "audio"),
   };
+}
+export function precompressedVideoPath(videoPath: string): string {
+  const parsed = path.parse(videoPath);
+  return path.join(parsed.dir, "Сжатые", parsed.name + ".mp4");
 }
 export class ArchiveVideo {
   private queue: {
@@ -121,6 +131,8 @@ export class ArchiveVideo {
       memoryWaitMs?: number;
       memoryRetryMs?: number;
       protectedFiles?: () => ReadonlySet<string>;
+      cloudinary?: CloudinaryConfig | null;
+      fetcher?: typeof fetch;
     } = {},
   ) {}
   private progress(percent: number | null) {
@@ -142,9 +154,26 @@ export class ArchiveVideo {
     const file = this.cachePath(e);
     return { key: path.basename(file, ".chat.mp4"), file };
   }
+  private async findPrecompressed(videoPath: string) {
+    const candidate = precompressedVideoPath(videoPath);
+    try {
+      const stat = await fs.lstat(candidate);
+      if (
+        stat.isFile() &&
+        !stat.isSymbolicLink() &&
+        stat.size > 0 &&
+        stat.size <= MAX_OUTPUT_VIDEO_BYTES
+      ) {
+        return { file: candidate, size: stat.size };
+      }
+    } catch {}
+    return undefined;
+  }
   // Preview may reuse a finished copy, but must never probe, encode or queue work.
   async cachedFile(id: string) {
     const e = await this.index.get(id, "video");
+    const pre = await this.findPrecompressed(e.path);
+    if (pre) return pre.file;
     const file = this.cachePath(e);
     try {
       const stat = await fs.lstat(file);
@@ -152,7 +181,7 @@ export class ArchiveVideo {
         stat.isFile() &&
         !stat.isSymbolicLink() &&
         stat.size > 0 &&
-        stat.size <= 18 * 1024 * 1024 &&
+        stat.size <= MAX_OUTPUT_VIDEO_BYTES &&
         (await fs.realpath(file)) ===
           path.join(await fs.realpath(this.cacheDir), path.basename(file))
       ) {
@@ -229,9 +258,9 @@ export class ArchiveVideo {
       this.active = false;
     }
   }
-  private async probe(file: string) {
+  private async probe(file: string, allowHighRes = false) {
     const before = await fs.stat(file);
-    const key = JSON.stringify([file, before.size, before.mtimeMs]);
+    const key = JSON.stringify([file, before.size, before.mtimeMs, allowHighRes]);
     const cached = this.metadata.get(key);
     if (cached) {
       this.metadata.delete(key);
@@ -268,7 +297,7 @@ export class ArchiveVideo {
           throw new Error(
             "Файл видео изменился. Дождитесь завершения копирования и повторите подготовку.",
           );
-        const result = parseVideoMetadata(stdout);
+        const result = parseVideoMetadata(stdout, allowHighRes);
         if (this.metadata.size >= 64)
           this.metadata.delete(this.metadata.keys().next().value!);
         this.metadata.set(key, result);
@@ -328,6 +357,29 @@ export class ArchiveVideo {
       throw new Error("Оригинал видео больше 1 ГБ.");
     await fs.mkdir(this.cacheDir, { recursive: true, mode: 0o700 });
     const file = this.cachePath(e);
+    const sha256 = path.basename(file, ".chat.mp4");
+    const pre = await this.findPrecompressed(e.path);
+    if (pre) {
+      let duration = 1,
+        width = 720,
+        height = 1280;
+      try {
+        const p = await this.probe(pre.file, true);
+        duration = p.duration;
+        width = p.width;
+        height = p.height;
+      } catch {}
+      this.progress(100);
+      console.info(
+        "cache_hit_precompressed_mp4",
+        JSON.stringify({ sha256, file: pre.file, size: pre.size }),
+      );
+      return { file: pre.file, size: pre.size, duration, width, height };
+    }
+    const cloudinary =
+      this.options.cloudinary !== undefined
+        ? this.options.cloudinary
+        : loadCloudinaryConfig();
     const result = async () => {
       const s = await fs.lstat(file);
       if (
@@ -337,16 +389,10 @@ export class ArchiveVideo {
           path.join(await fs.realpath(this.cacheDir), path.basename(file))
       )
         throw new Error("Некорректный кэш видео");
-      if (!s.size || s.size > 18 * 1024 * 1024)
-        throw new Error("Подготовленное видео превышает 18 МБ.");
-      const p = await this.probe(file);
-      if (
-        p.codec !== "h264" ||
-        p.pix !== "yuv420p" ||
-        p.transfer !== "bt709" ||
-        p.primaries !== "bt709" ||
-        p.space !== "bt709"
-      )
+      if (!s.size || s.size > MAX_OUTPUT_VIDEO_BYTES)
+        throw new Error("Подготовленное видео превышает 24 МБ.");
+      const p = await this.probe(file, true);
+      if (p.codec !== "h264" || p.pix !== "yuv420p")
         throw new Error("Видео несовместимо");
       return {
         file,
@@ -361,24 +407,76 @@ export class ArchiveVideo {
       const now = new Date();
       await fs.utimes(file, now, now).catch(() => {});
       this.progress(100);
+      console.info(
+        "cache_hit_mp4",
+        JSON.stringify({ sha256, size: cached.size }),
+      );
       return cached;
     } catch {}
-    await this.waitForMemory(64, 24);
+    if (!cloudinary) {
+      await this.waitForMemory(64, 24);
+    }
     const convertStartedAt = Date.now();
-    const meta = await this.probe(e.path);
-    const canRemux =
-      meta.codec === "h264" &&
-      meta.pix === "yuv420p" &&
-      meta.transfer === "bt709" &&
-      meta.primaries === "bt709" &&
-      meta.space === "bt709" &&
-      meta.range === "tv" &&
-      meta.rotation === 0 &&
-      (!meta.sar || meta.sar === "1:1") &&
-      (!meta.audio ||
-        (meta.audio.codec_name === "aac" && meta.audio.channels <= 2)) &&
-      e.stat.size <= 17 * 1024 * 1024;
-    // A compatible small clip only needs lossless MP4 packaging. Decode/encode the rest.
+    let meta: ReturnType<typeof parseVideoMetadata> | null = null;
+    try {
+      meta = await this.probe(e.path, Boolean(cloudinary));
+    } catch (probeErr) {
+      if (!cloudinary) throw probeErr;
+    }
+    const isHdr = Boolean(
+      meta && ["smpte2084", "arib-std-b67"].includes(meta.transfer),
+    );
+    const canRemux = Boolean(
+      meta &&
+        !isHdr &&
+        meta.codec === "h264" &&
+        meta.pix === "yuv420p" &&
+        (!meta.transfer || meta.transfer === "bt709") &&
+        (!meta.primaries || meta.primaries === "bt709") &&
+        (!meta.space || meta.space === "bt709") &&
+        (!meta.range || meta.range === "tv") &&
+        meta.rotation === 0 &&
+        (!meta.sar || meta.sar === "1:1") &&
+        (!meta.audio ||
+          (meta.audio.codec_name === "aac" && meta.audio.channels <= 2)) &&
+        e.stat.size <= 18 * 1024 * 1024 &&
+        /\.mp4$/i.test(e.path),
+    );
+    // A compatible small clip only needs lossless MP4 packaging.
+    // Otherwise, if Cloudinary is configured, transcode in the cloud without touching NAS RAM/CPU.
+    if (!canRemux && cloudinary) {
+      const cacheBytes = await pruneArchiveCache(
+        this.cacheDir,
+        () =>
+          new Set([
+            ...this.readers.keys(),
+            ...(this.options.protectedFiles?.() || []),
+            file,
+          ]),
+      );
+      if (cacheBytes > 2 * 1024 * 1024 * 1024)
+        throw new Error(
+          "Кэш занят используемыми видео. Повторите после завершения отправок.",
+        );
+      const disk = await fs.statfs(this.cacheDir);
+      if (disk.bavail * disk.bsize < 256 * 1024 * 1024)
+        throw new Error("Недостаточно места для подготовки видео.");
+      return await transcodeVideoViaCloudinary({
+        config: cloudinary,
+        sourcePath: e.path,
+        sourceSize: e.stat.size,
+        sha256,
+        targetPath: file,
+        fetcher: this.options.fetcher,
+        signal: this.controller.signal,
+        onProgress: (percent) => this.progress(percent),
+      });
+    }
+    if (!meta) {
+      throw new Error(
+        "Не удалось прочитать видео. Проверьте, что файл полностью скопирован, и повторите подготовку позже.",
+      );
+    }
 
     const temp = file + "." + randomUUID() + ".tmp.mp4";
     try {

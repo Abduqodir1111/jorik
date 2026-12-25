@@ -22,6 +22,8 @@ export interface IndexedEntry extends ArchiveEntry {
 }
 const hidden = (name: string) =>
   /^[.@#]/.test(name) || /\.(chat|tmp)\.mp4$/i.test(name);
+const isCompressedDir = (name: string) =>
+  /^(сжатые|_compressed)$/i.test(name.trim());
 const fail = (message: string) =>
   Object.assign(new Error(message), { statusCode: 404 });
 export class ArchiveIndex {
@@ -90,7 +92,10 @@ export class ArchiveIndex {
         if (
           !root ||
           parts.length > 2 ||
-          parts.some((s: string) => !s || s === ".." || hidden(s)) ||
+          parts.some(
+            (s: string) =>
+              !s || s === ".." || hidden(s) || (root.videos && isCompressedDir(s)),
+          ) ||
           path.isAbsolute(relative) ||
           (root.videos && !/\.(mp4|mov)$/i.test(relative))
         )
@@ -152,6 +157,8 @@ export class ArchiveIndex {
             await new Promise<void>((r) => setImmediate(r));
           for (const e of await fs.readdir(dir, { withFileTypes: true })) {
             if (hidden(e.name) || e.isSymbolicLink()) continue;
+            if (root.videos && e.isDirectory() && isCompressedDir(e.name))
+              continue;
             const full = path.join(dir, e.name),
               name = prefix ? prefix + " / " + e.name : e.name;
             const type = root.videos

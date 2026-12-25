@@ -1,5 +1,6 @@
 import { HttpError } from "./http-error.js";
 import { createReadStream } from "node:fs";
+import fs from "node:fs/promises";
 import { MAX_INSTAGRAM_VIDEO_BYTES } from "../shared/video.js";
 import { recoveryDelay, logRecovery } from "./integration-recovery.js";
 import { reconcileInstagramMessage } from "./instagram-message-key.js";
@@ -1483,6 +1484,9 @@ export class InstagramIntegration {
             "audio/aac",
             "audio/mpeg",
             "audio/ogg",
+            "audio/webm",
+            "audio/wav",
+            "video/mp4",
           ].includes(mime)
         : isShareMessage
           ? isImageMime || isVideoMime
@@ -1510,7 +1514,7 @@ export class InstagramIntegration {
     }
     return {
       stream: Readable.from(bounded()),
-      mime,
+      mime: item.kind === "voice" && mime === "video/mp4" ? "audio/mp4" : mime,
       status: response.status,
       range: response.headers.get("content-range"),
       length: response.headers.get("content-length"),
@@ -1802,19 +1806,99 @@ export class InstagramIntegration {
       let message: unknown = { text: m.text };
       const archive = this.store.db
         .prepare(
-          "SELECT file,size FROM archive_jobs WHERE message_id=? AND conversation_id=?",
+          "SELECT entry_id,file,size,source_key FROM archive_jobs WHERE message_id=? AND conversation_id=?",
         )
         .get(m.id, m.conversationId) as
-        { file: string; size: number } | undefined;
-      if (archive) {
+        | {
+            entry_id: string;
+            file: string;
+            size: number;
+            source_key: string | null;
+          }
+        | undefined;
+      let usedCachedAttachmentId = false;
+      const uploadAndCacheArchiveVideo = async () => {
+        if (!archive) throw new SendFailure("Видеофайл архива не найден.");
+        let filePath = archive.file;
+        let fileSize = archive.size;
+        let hasFile = false;
+        if (filePath && fileSize > 0) {
+          try {
+            const st = await fs.stat(filePath);
+            if (st.isFile() && st.size > 0) {
+              fileSize = st.size;
+              hasFile = true;
+            }
+          } catch {}
+        }
+        if (!hasFile) {
+          if (!this.store.prepareArchiveVideo)
+            throw new SendFailure("Подготовка видео архива недоступна.");
+          const prepared = await this.store.prepareArchiveVideo(
+            archive.entry_id,
+            archive.source_key ?? undefined,
+          );
+          filePath = prepared.file;
+          fileSize = prepared.size;
+          this.store.db
+            .prepare(
+              "UPDATE archive_jobs SET file=?,size=?,duration=?,width=?,height=? WHERE message_id=? AND conversation_id=?",
+            )
+            .run(
+              prepared.file,
+              prepared.size,
+              prepared.duration,
+              prepared.width,
+              prepared.height,
+              m.id,
+              m.conversationId,
+            );
+        }
         const attachmentId = await this.uploadVideoAttachment({
-          filePath: archive.file,
-          size: archive.size,
+          filePath,
+          size: fileSize,
           fileName: "review.mp4",
           mime: "video/mp4",
           messageId: m.id,
           reportProgress: true,
         });
+        if (archive.source_key && this.pageId) {
+          this.store.db
+            .prepare(
+              "INSERT INTO instagram_video_attachments(sha256,page_id,attachment_id,created_at) VALUES(?,?,?,?) ON CONFLICT(sha256,page_id) DO UPDATE SET attachment_id=excluded.attachment_id,created_at=excluded.created_at",
+            )
+            .run(archive.source_key, this.pageId, attachmentId, Date.now());
+        }
+        return attachmentId;
+      };
+      if (archive) {
+        let attachmentId: string | undefined;
+        if (archive.source_key && this.pageId) {
+          const cached = this.store.db
+            .prepare(
+              "SELECT attachment_id FROM instagram_video_attachments WHERE sha256=? AND page_id=?",
+            )
+            .get(archive.source_key, this.pageId) as
+            | { attachment_id: string }
+            | undefined;
+          if (cached?.attachment_id) {
+            attachmentId = cached.attachment_id;
+            usedCachedAttachmentId = true;
+            console.info(
+              "cache_hit_attachment_id",
+              JSON.stringify({
+                stage: "send",
+                account: this.accountId,
+                pageId: this.pageId,
+                sha256: archive.source_key,
+                messageId: m.id,
+              }),
+            );
+          }
+        }
+        if (!attachmentId) {
+          attachmentId = await uploadAndCacheArchiveVideo();
+        }
         message = {
           attachment: {
             type: "video",
@@ -1892,45 +1976,92 @@ export class InstagramIntegration {
           };
         }
       }
-      const payload = {
-        recipient: { id: this.recipient(m) },
-        messaging_type: "RESPONSE",
-        message,
-      };
-      let result: any;
-      if (replyMid) {
-        try {
-          result = await this.request(`${this.pageId}/messages`, {
-            ...payload,
-            reply_to: { mid: replyMid },
-          });
-        } catch (error) {
-          const graphErr = error as {
-            graphCode?: number;
-            graphSubcode?: number;
-            graphMessage?: string;
-          };
-          if (graphErr.graphCode !== 100) throw error;
-          console.warn(
-            "Instagram reply_to rejected with code 100; retrying without reply_to",
-            JSON.stringify({
-              account: this.accountId,
-              messageId: m.id,
-              code: graphErr.graphCode,
-              error_subcode: graphErr.graphSubcode,
-              message: graphErr.graphMessage,
-            }),
-          );
-          result = await this.request(`${this.pageId}/messages`, payload);
-          // Do not keep a fake quote in Jorik when Meta delivered the message without reply_to.
-          this.store.db
-            .prepare(
-              "UPDATE messages SET reply_to_id=NULL,reply_to_external_id=NULL,reply_snapshot=NULL WHERE id=?",
-            )
-            .run(m.id);
+      const sendMessagePayload = async (msgPayload: unknown) => {
+        const body = {
+          recipient: { id: this.recipient(m) },
+          messaging_type: "RESPONSE",
+          message: msgPayload,
+        };
+        if (replyMid) {
+          try {
+            return await this.request(`${this.pageId}/messages`, {
+              ...body,
+              reply_to: { mid: replyMid },
+            });
+          } catch (error) {
+            const graphErr = error as {
+              graphCode?: number;
+              graphSubcode?: number;
+              graphMessage?: string;
+            };
+            if (graphErr.graphCode !== 100) throw error;
+            console.warn(
+              "Instagram reply_to rejected with code 100; retrying without reply_to",
+              JSON.stringify({
+                account: this.accountId,
+                messageId: m.id,
+                code: graphErr.graphCode,
+                error_subcode: graphErr.graphSubcode,
+                message: graphErr.graphMessage,
+              }),
+            );
+            const retried = await this.request(`${this.pageId}/messages`, body);
+            // Do not keep a fake quote in Jorik when Meta delivered the message without reply_to.
+            this.store.db
+              .prepare(
+                "UPDATE messages SET reply_to_id=NULL,reply_to_external_id=NULL,reply_snapshot=NULL WHERE id=?",
+              )
+              .run(m.id);
+            return retried;
+          }
         }
-      } else {
-        result = await this.request(`${this.pageId}/messages`, payload);
+        return await this.request(`${this.pageId}/messages`, body);
+      };
+
+      let result: any;
+      try {
+        result = await sendMessagePayload(message);
+      } catch (error) {
+        const graphErr = error as {
+          graphCode?: number;
+          graphSubcode?: number;
+          graphMessage?: string;
+        };
+        const isAuthOrWindowError =
+          graphErr.graphCode === 190 ||
+          graphErr.graphCode === 10 ||
+          graphErr.graphSubcode === 2534022;
+        const isStaleAttachment =
+          usedCachedAttachmentId &&
+          Boolean(archive?.source_key && this.pageId) &&
+          !isAuthOrWindowError &&
+          (graphErr.graphCode === 100 ||
+            /attachment|media|expired|invalid/i.test(
+              graphErr.graphMessage || "",
+            ));
+        if (!isStaleAttachment) throw error;
+        console.warn(
+          "instagram_attachment_id_stale_retry",
+          JSON.stringify({
+            account: this.accountId,
+            pageId: this.pageId,
+            sha256: archive!.source_key,
+            code: graphErr.graphCode,
+            error_subcode: graphErr.graphSubcode,
+          }),
+        );
+        this.store.db
+          .prepare(
+            "DELETE FROM instagram_video_attachments WHERE sha256=? AND page_id=?",
+          )
+          .run(archive!.source_key, this.pageId);
+        const freshAttachmentId = await uploadAndCacheArchiveVideo();
+        result = await sendMessagePayload({
+          attachment: {
+            type: "video",
+            payload: { attachment_id: freshAttachmentId },
+          },
+        });
       }
       if (!result.message_id)
         throw new SendFailure(
