@@ -129,7 +129,7 @@ export function registerArchive(
             }),
           );
         }
-        // Metadata lookup only: no ffprobe/ffmpeg/Cloudinary when Telegram or Instagram already has it.
+        // Metadata lookup only: no ffprobe/ffmpeg when Telegram or Instagram already has it.
         const v = reused
           ? {
               file: identity.file,
