@@ -297,8 +297,10 @@ main {
   border-bottom: 1px solid #f0f2ee;
   min-height: 103px;
 }
-.conversation:hover {
-  background: #f7f9f5;
+@media (hover: hover) {
+  .conversation:hover {
+    background: #f7f9f5;
+  }
 }
 .conversation.selected {
   background: #eef4eb;

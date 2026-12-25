@@ -14,7 +14,7 @@ import {
   type IncomingEvent,
   type Adapter,
 } from "./adapters.js";
-const conversationSelect = `SELECT c.id,c.account_id AS accountId,c.external_id AS externalId,c.name,c.username,c.stage,c.unread,(c.unread>0) AS needsReply,c.updated_at AS updatedAt,c.draft,c.draft_version AS draftVersion,c.deleted_at AS deletedAt,c.pinned_at AS pinnedAt,(SELECT cr.note FROM customer_refusals cr WHERE cr.conversation_id=c.id ORDER BY cr.created_at DESC LIMIT 1) AS refusalNote,(SELECT MAX(created_at) FROM messages WHERE conversation_id=c.id AND direction='in') AS lastIncomingAt,COALESCE((SELECT text FROM messages WHERE conversation_id=c.id AND deleted_at IS NULL ORDER BY created_at DESC,rowid DESC LIMIT 1),'') AS preview FROM conversations c`;
+const conversationSelect = `SELECT c.id,c.account_id AS accountId,c.external_id AS externalId,c.name,c.username,c.stage,c.unread,(c.unread>0) AS needsReply,c.updated_at AS updatedAt,c.draft,c.draft_version AS draftVersion,c.deleted_at AS deletedAt,c.pinned_at AS pinnedAt,(SELECT cr.note FROM customer_refusals cr WHERE cr.conversation_id=c.id ORDER BY cr.created_at DESC LIMIT 1) AS refusalNote,(SELECT MAX(created_at) FROM messages WHERE conversation_id=c.id AND direction='in') AS lastIncomingAt,COALESCE((SELECT text FROM messages WHERE conversation_id=c.id AND deleted_at IS NULL ORDER BY created_at DESC,rowid DESC LIMIT 1),'') AS preview,(SELECT CASE WHEN pp.bytes IS NOT NULL THEN -1 ELSE pp.checked_at END FROM profile_photos pp WHERE pp.conversation_id=c.id) AS avatarCheckedAt FROM conversations c`;
 export class Store {
   constructor(
     public db: DB,
@@ -99,17 +99,22 @@ export class Store {
     return { ...a, capabilities: this.resolveAdapter(a).capabilities };
   }
   conversations(): Conversation[] {
+    const now = Date.now();
     return (
       this.db
         .prepare(
           conversationSelect +
             " WHERE c.deleted_at IS NULL ORDER BY c.pinned_at DESC,c.updated_at DESC,c.id ASC",
         )
-        .all() as Conversation[]
-    ).map((c) => ({
+        .all() as (Conversation & { avatarCheckedAt?: number | null })[]
+    ).map(({ avatarCheckedAt, ...c }) => ({
       ...c,
       needsReply: c.unread > 0,
       hasRefusal: c.refusalNote !== null && c.refusalNote !== undefined,
+      hasAvatar:
+        avatarCheckedAt === -1 ||
+        !avatarCheckedAt ||
+        now - avatarCheckedAt > 1800000,
     }));
   }
   pinConversation(id: string, pinned: boolean): Conversation {
@@ -122,16 +127,22 @@ export class Store {
     return this.conversation(id);
   }
   conversation(id: string) {
-    const c = this.db.prepare(conversationSelect + " WHERE c.id=?").get(id) as
-      Conversation | undefined;
-    if (!c)
+    const row = this.db.prepare(conversationSelect + " WHERE c.id=?").get(id) as
+      | (Conversation & { avatarCheckedAt?: number | null })
+      | undefined;
+    if (!row)
       throw Object.assign(new HttpError("Диалог не найден"), {
         statusCode: 404,
       });
+    const { avatarCheckedAt, ...c } = row;
     return {
       ...c,
       needsReply: c.unread > 0,
       hasRefusal: c.refusalNote !== null && c.refusalNote !== undefined,
+      hasAvatar:
+        avatarCheckedAt === -1 ||
+        !avatarCheckedAt ||
+        Date.now() - avatarCheckedAt > 1800000,
     };
   }
   revealForIncoming(id: string, createdAt: string, live = false) {

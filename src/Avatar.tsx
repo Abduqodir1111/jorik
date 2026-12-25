@@ -3,15 +3,18 @@ export default function Avatar({
   name,
   index = 0,
   conversationId,
+  hasAvatar = true,
 }: {
   name: string;
   index?: number;
   conversationId?: string;
+  hasAvatar?: boolean;
 }) {
   const [failed, setFailed] = useState("");
-  const src = conversationId
-    ? `/api/conversations/${conversationId}/avatar`
-    : "";
+  const src =
+    conversationId && hasAvatar !== false
+      ? `/api/conversations/${conversationId}/avatar`
+      : "";
   return (
     <span className={"avatar color" + (index % 5)}>
       {src && failed !== src ? (

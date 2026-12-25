@@ -26,6 +26,14 @@ export default memo(function ConversationRow({
   const { consumeClick, ...hold } = useChatLongPress(({ x, y }) =>
     onOpenMenu(c, x, y),
   );
+  const displayName = c.username
+    ? "@" + c.username.replace(/^@/, "")
+    : c.name;
+  const nameTitle =
+    c.username && c.name && c.name !== displayName
+      ? `${displayName} — ${c.name}`
+      : displayName;
+  const previewTitle = draft ? `Черновик: ${draft}` : c.preview;
   return (
     <button
       {...hold}
@@ -49,7 +57,12 @@ export default memo(function ConversationRow({
       }}
     >
       <div className="conversation-avatar">
-        <Avatar name={c.name} index={index} conversationId={c.id} />
+        <Avatar
+          name={c.name}
+          index={index}
+          conversationId={c.id}
+          hasAvatar={c.hasAvatar}
+        />
         <span className={"avatar-platform " + a.platform}>
           <PlatformIcon platform={a.platform} />
         </span>
@@ -58,7 +71,7 @@ export default memo(function ConversationRow({
         <div className="conversation-title">
           <div className="contact-line">
             <StoreBadge name={a.name} color={a.color} />
-            <b>{c.username ? "@" + c.username.replace(/^@/, "") : c.name}</b>
+            <b title={nameTitle}>{displayName}</b>
           </div>
           <time>{conversationTime(c.updatedAt)}</time>
         </div>
@@ -68,7 +81,7 @@ export default memo(function ConversationRow({
           </span>
         )}
         <div className="preview">
-          <span>
+          <span title={previewTitle || undefined}>
             {draft ? (
               <>
                 <em>Черновик: </em>

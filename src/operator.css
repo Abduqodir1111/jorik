@@ -111,9 +111,11 @@ small,
   position: relative;
   flex-shrink: 0;
 }
-.rail-button:hover {
-  background: #1e293b;
-  color: white;
+@media (hover: hover) {
+  .rail-button:hover {
+    background: #1e293b;
+    color: white;
+  }
 }
 .rail-button.active {
   background: #2563eb;
@@ -262,8 +264,10 @@ small,
   width: 100%;
   text-align: left;
 }
-.inbox-page .conversation:hover {
-  background: var(--canvas);
+@media (hover: hover) {
+  .inbox-page .conversation:hover {
+    background: var(--canvas);
+  }
 }
 .inbox-page .conversation.selected {
   background: #eff6ff;
@@ -272,8 +276,10 @@ small,
 .dark .inbox-page .conversation.selected {
   background: #172a49;
 }
-.dark .inbox-page .conversation:hover {
-  background: #1e293b;
+@media (hover: hover) {
+  .dark .inbox-page .conversation:hover {
+    background: #1e293b;
+  }
 }
 .conversation .avatar {
   width: 38px;
@@ -558,11 +564,13 @@ small,
   padding: 6px 9px;
   border-radius: 6px;
 }
-.quick-replies button:hover {
-  background: #e2e8f0;
-}
-.dark .quick-replies button:hover {
-  background: #334155;
+@media (hover: hover) {
+  .quick-replies button:hover {
+    background: #e2e8f0;
+  }
+  .dark .quick-replies button:hover {
+    background: #334155;
+  }
 }
 .quick-replies button:last-child {
   margin-left: auto;
@@ -617,9 +625,11 @@ small,
   padding: 9px 15px;
   font-size: var(--font-body);
 }
-.send:hover,
-.primary:hover {
-  background: #1d4ed8;
+@media (hover: hover) {
+  .send:hover,
+  .primary:hover {
+    background: #1d4ed8;
+  }
 }
 .composer-bottom {
   color: var(--muted);

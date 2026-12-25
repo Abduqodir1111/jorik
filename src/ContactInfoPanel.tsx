@@ -53,7 +53,7 @@ export default function ContactInfoPanel({
       >
         <X size={19} />
       </button>
-      <Avatar name={c.name} conversationId={c.id} />
+      <Avatar name={c.name} conversationId={c.id} hasAvatar={c.hasAvatar} />
       <h2>{c.name}</h2>
       {c.username && <p>@{c.username.replace(/^@/, "")}</p>}
       <div className="info-panel-meta">

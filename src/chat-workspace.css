@@ -175,10 +175,14 @@
 .dark .inbox-page .send,
 .dark .app .primary,
 .dark .voice-player > button { background: var(--bubble-out-bg); color: var(--bubble-out-text); border-color: var(--bubble-out-border); }
-.dark .app .rail-button:hover { background: var(--bg-elevated); }
+@media (hover: hover) {
+  .dark .app .rail-button:hover { background: var(--bg-elevated); }
+}
 .dark .app .rail-logo span { color: var(--text-secondary); }
 .dark .inbox-page .conversation.selected { background: var(--bg-active); color: var(--text-primary); border-color: var(--bubble-out-border); }
-.dark .inbox-page .conversation:hover { background: var(--bg-elevated); }
+@media (hover: hover) {
+  .dark .inbox-page .conversation:hover { background: var(--bg-elevated); }
+}
 .dark .conversation.is-unread .conversation-title b,
 .dark .conversation.is-unread .preview,
 .dark .conversation.is-unread .preview > span,

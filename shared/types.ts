@@ -48,6 +48,7 @@ export interface Conversation {
   pinnedAt?: string | null;
   hasRefusal?: boolean;
   refusalNote?: string | null;
+  hasAvatar?: boolean;
 }
 export interface Attachment {
   address?: string;
