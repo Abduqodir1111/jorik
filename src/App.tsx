@@ -74,6 +74,7 @@ import {
   X,
   Paperclip,
   Mail,
+  Video,
 } from "lucide-react";
 import type { Account, Conversation, Message, Mode } from "../shared/types";
 function syncAppBadge(count: number) {
@@ -231,9 +232,24 @@ export default function App() {
   const [rememberLogin, setRememberLogin] = useState(true);
   const [accountsExpanded, setAccountsExpanded] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveMode, setArchiveMode] = useState<"all" | "videos">("all");
   const [ordersMounted, setOrdersMounted] = useState(false);
   const [archiveMounted, setArchiveMounted] = useState(false);
   const closeArchive = useCallback(() => setArchiveOpen(false), []);
+  const setNavArchiveOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setArchiveOpen((prev) => {
+        const open = typeof next === "function" ? next(prev) : next;
+        if (open) setArchiveMode("all");
+        return open;
+      });
+    },
+    [],
+  );
+  const openVideoReviews = useCallback(() => {
+    setArchiveMode("videos");
+    setArchiveOpen(true);
+  }, []);
   useEffect(() => {
     if (!auth) setArchiveOpen(false);
   }, [auth]);
@@ -1170,15 +1186,24 @@ export default function App() {
         key: crypto.randomUUID(),
       };
     try {
-      await flushDrafts();
-      await api(`/conversations/${id}/messages`, "POST", {
-        text,
-        key: pending.current.key,
-        uploadId: attachment?.kind === "image" ? attachment.id : undefined,
-        videoUploadId: attachment?.kind === "video" ? attachment.id : undefined,
-        replyToId: replyTarget?.id,
-        preserveDraft: override !== undefined,
-      });
+      if (override === undefined) {
+        if (draftTimer.current) clearTimeout(draftTimer.current);
+        draftSync.current?.pending.delete(id);
+      } else if (draftSync.current?.pending.size) {
+        await flushDrafts();
+      }
+      const sent = await api<{ id: string; message?: Message }>(
+        `/conversations/${id}/messages`,
+        "POST",
+        {
+          text,
+          key: pending.current.key,
+          uploadId: attachment?.kind === "image" ? attachment.id : undefined,
+          videoUploadId: attachment?.kind === "video" ? attachment.id : undefined,
+          replyToId: replyTarget?.id,
+          preserveDraft: override !== undefined,
+        },
+      );
       pending.current = null;
       sentFocus.current = id;
       if (override === undefined) {
@@ -1188,8 +1213,16 @@ export default function App() {
       }
       setDraftState("");
       setManualUnreadId((current) => (current === id ? null : current));
-      await history(id);
-      await refresh();
+      if (sent.message && selectedRef.current === id) {
+        const created = sent.message;
+        followLatest.current = true;
+        setMessages((old) =>
+          old.some((m) => m.id === created.id) ? old : [...old, created],
+        );
+      } else {
+        void history(id).catch(() => {});
+      }
+      void refresh().catch(() => {});
     } catch (e) {
       report(e);
     } finally {
@@ -1445,7 +1478,7 @@ export default function App() {
         page={page}
         setPage={setPage}
         archiveOpen={archiveOpen}
-        setArchiveOpen={setArchiveOpen}
+        setArchiveOpen={setNavArchiveOpen}
         dark={dark}
         toggleTheme={toggleTheme}
         unreadCount={conversations.reduce((n, c) => n + c.unread, 0)}
@@ -2161,7 +2194,24 @@ export default function App() {
                           : "Медиа"}
                       </button>
                       <button
+                        type="button"
+                        className="composer-video-search"
+                        title="Поиск видеообзоров"
+                        aria-label="Поиск видеообзоров"
+                        disabled={sending}
+                        onClick={openVideoReviews}
+                      >
+                        <Video size={18} />
+                      </button>
+                      <button
                         className="send"
+                        aria-label={
+                          sending
+                            ? "Отправка…"
+                            : editing
+                              ? "Сохранить"
+                              : "Отправить"
+                        }
                         onPointerDown={(e) => e.preventDefault()}
                         disabled={
                           sending ||
@@ -2176,11 +2226,13 @@ export default function App() {
                           editing ? void saveEdit() : void send()
                         }
                       >
-                        {sending
-                          ? "Подождите…"
-                          : editing
-                            ? "Сохранить"
-                            : "Отправить"}
+                        <span className="send-label">
+                          {sending
+                            ? "Подождите…"
+                            : editing
+                              ? "Сохранить"
+                              : "Отправить"}
+                        </span>
                         {editing ? <Check size={16} /> : <Send size={16} />}
                       </button>
                     </div>
@@ -2316,6 +2368,7 @@ export default function App() {
             <Suspense fallback={null}>
               <ArchiveSearch
                 open={archiveOpen}
+                mode={archiveMode}
                 onClose={closeArchive}
                 onVideoJob={onVideoJob}
                 sendingEntries={archiveJobs

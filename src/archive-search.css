@@ -542,9 +542,14 @@
   flex-shrink: 0;
   color: var(--muted, #64748b);
 }
-.archive-entry-name {
+.archive-entry-text {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.archive-entry-name {
   font-size: 14px;
   font-weight: 550;
   line-height: 1.3;
@@ -554,6 +559,14 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
+}
+.archive-entry-path {
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--muted, #64748b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .archive-entry-chevron {
   flex-shrink: 0;

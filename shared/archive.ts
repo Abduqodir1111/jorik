@@ -3,6 +3,7 @@ export interface ArchiveEntry {
   name: string;
   type: "folder" | "video";
   source: "Storebooks" | "Mangastore";
+  folder?: string;
 }
 export interface ArchiveFileEntry {
   name: string;

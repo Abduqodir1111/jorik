@@ -29,6 +29,7 @@ function request<T>(url: string, body?: unknown, signal?: AbortSignal) {
 }
 export default function ArchiveSearch({
   open,
+  mode = "all",
   onClose,
   conversationId,
   chatName,
@@ -36,12 +37,14 @@ export default function ArchiveSearch({
   sendingEntries = [],
 }: {
   open: boolean;
+  mode?: "all" | "videos";
   onClose: () => void;
   conversationId?: string;
   chatName?: string;
   onVideoJob: (job: ArchiveJob) => void;
   sendingEntries?: string[];
 }) {
+  const videosOnly = mode === "videos";
   const [q, setQ] = useState(""),
     [entries, setEntries] = useState<ArchiveEntry[]>([]),
     [books, setBooks] = useState<ArchiveBook[]>([]),
@@ -56,6 +59,7 @@ export default function ArchiveSearch({
     sharingConfigured: boolean;
   } | null>(null);
   const [entryType, setEntryType] = useState("all");
+  const effectiveType = videosOnly ? "video" : entryType;
   const [entrySource, setEntrySource] = useState("ALL");
   const [limit, setLimit] = useState(15);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -82,6 +86,12 @@ export default function ArchiveSearch({
       setClosing(false);
       if (!element?.open) element?.showModal();
       input.current?.focus({ preventScroll: true });
+      const raf = requestAnimationFrame(() => {
+        input.current?.focus({ preventScroll: true });
+      });
+      return () => {
+        cancelAnimationFrame(raf);
+      };
     } else {
       element?.close();
       setPreview(null);
@@ -90,7 +100,14 @@ export default function ArchiveSearch({
     return () => {
       element?.close();
     };
-  }, [open]);
+  }, [open, mode]);
+  useEffect(() => {
+    setLimit(15);
+    setEntries([]);
+    setBooks([]);
+    setBookQuery("");
+    setCatalogError("");
+  }, [mode]);
   useEffect(() => {
     if (!closing) return;
     const timer = setTimeout(onClose, 180);
@@ -135,7 +152,7 @@ export default function ArchiveSearch({
         "/search?" +
           new URLSearchParams({
             q: q.trim(),
-            type: entryType,
+            type: effectiveType,
             source: entrySource,
             limit: String(limit),
           }),
@@ -144,12 +161,16 @@ export default function ArchiveSearch({
       )
         .then(async (matches) => {
           if (controller.signal.aborted) return;
-          setEntries(matches);
+          const visible = videosOnly
+            ? matches.filter((m) => m.type === "video")
+            : matches;
+          setEntries(visible);
           if (
-            entryType !== "video" &&
+            !videosOnly &&
+            effectiveType !== "video" &&
             entrySource === "ALL" &&
             status?.updatedAt &&
-            !archiveContainsTitle(matches, q)
+            !archiveContainsTitle(visible, q)
           ) {
             await new Promise((resolve) => setTimeout(resolve, 400));
             if (!controller.signal.aborted) void findBooks(q);
@@ -166,7 +187,7 @@ export default function ArchiveSearch({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [q, active, status?.updatedAt, entryType, entrySource, limit]);
+  }, [q, active, status?.updatedAt, effectiveType, videosOnly, entrySource, limit]);
   async function send(entry: ArchiveEntry) {
     if (!conversationId || lock.current) return;
     lock.current = true;
@@ -275,7 +296,7 @@ export default function ArchiveSearch({
         ref={dialog}
         id="archive-search-drawer"
         className={"archive-drawer" + (closing ? " is-closing" : "")}
-        aria-label="Поиск по архиву"
+        aria-label={videosOnly ? "Поиск видеообзоров" : "Поиск по архиву"}
         onCancel={(event) => {
           event.preventDefault();
           close();
@@ -294,12 +315,16 @@ export default function ArchiveSearch({
       >
         <section
           className="archive-search archive-drawer-content"
-          aria-label="Поиск по архиву"
+          aria-label={videosOnly ? "Поиск видеообзоров" : "Поиск по архиву"}
         >
           <header>
             <div>
-              <b>Поиск по архиву</b>
-              <small>Книги, манга и видеообзоры</small>
+              <b>{videosOnly ? "Поиск видеообзоров" : "Поиск по архиву"}</b>
+              <small>
+                {videosOnly
+                  ? "Только видеофайлы из архива"
+                  : "Книги, манга и видеообзоры"}
+              </small>
             </div>
             <button aria-label="Закрыть поиск" onClick={close}>
               <X size={18} />
@@ -309,8 +334,14 @@ export default function ArchiveSearch({
             <Search size={18} />
             <input
               ref={input}
-              aria-label="Название в архиве"
-              placeholder="Название книги или обзора…"
+              aria-label={
+                videosOnly ? "Название видеообзора" : "Название в архиве"
+              }
+              placeholder={
+                videosOnly
+                  ? "Название видеообзора…"
+                  : "Название книги или обзора…"
+              }
               value={q}
               onChange={(e) => {
                 catalogRequest.current?.abort();
@@ -373,20 +404,22 @@ export default function ArchiveSearch({
             </button>
           </div>
           <div className="archive-filters">
-            <label>
-              Тип
-              <select
-                value={entryType}
-                onChange={(event) => {
-                  setEntryType(event.target.value);
-                  setLimit(15);
-                }}
-              >
-                <option value="all">Все</option>
-                <option value="folder">Папки</option>
-                <option value="video">Видео</option>
-              </select>
-            </label>
+            {!videosOnly && (
+              <label>
+                Тип
+                <select
+                  value={entryType}
+                  onChange={(event) => {
+                    setEntryType(event.target.value);
+                    setLimit(15);
+                  }}
+                >
+                  <option value="all">Все</option>
+                  <option value="folder">Папки</option>
+                  <option value="video">Видео</option>
+                </select>
+              </label>
+            )}
             <label>
               Магазин
               <select
@@ -453,7 +486,14 @@ export default function ArchiveSearch({
                         ) : (
                           <Video size={17} className="archive-entry-icon" />
                         )}
-                        <span className="archive-entry-name">{label}</span>
+                        <span className="archive-entry-text">
+                          <span className="archive-entry-name">{label}</span>
+                          {e.type === "video" && e.folder && (
+                            <span className="archive-entry-path">
+                              {e.folder}
+                            </span>
+                          )}
+                        </span>
                         <ChevronRight
                           size={16}
                           className="archive-entry-chevron"
@@ -491,9 +531,13 @@ export default function ArchiveSearch({
               </button>
             )}
             {!loading && q.trim().length >= 2 && !entries.length && (
-              <p className="archive-hint">В локальном архиве совпадений нет.</p>
+              <p className="archive-hint">
+                {videosOnly
+                  ? "Видеообзоры по этому запросу не найдены."
+                  : "В локальном архиве совпадений нет."}
+              </p>
             )}
-            {q.trim().length >= 2 && (
+            {!videosOnly && q.trim().length >= 2 && (
               <button
                 className="archive-catalog"
                 disabled={catalogLoading}
@@ -504,12 +548,13 @@ export default function ArchiveSearch({
                   : "Найти во Флибусте"}
               </button>
             )}
-            {catalogError && (
+            {!videosOnly && catalogError && (
               <p className="archive-error" role="alert">
                 {catalogError}
               </p>
             )}
-            {bookQuery === normalizeArchiveQuery(q) &&
+            {!videosOnly &&
+              bookQuery === normalizeArchiveQuery(q) &&
               books.map((b, i) => {
                 const bookKey = b.id + ":" + i;
                 const isDownloading = downloadingBook === bookKey;

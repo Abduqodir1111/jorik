@@ -47,12 +47,37 @@
 .inbox-page .quick-replies { padding:6px 14px; margin:0; background:var(--hover); border-top:1px solid var(--line); border-bottom:1px solid var(--line); align-items:center; }
 .quick-replies-label { font-size:var(--font-caption); font-weight:700; text-transform:uppercase; color:var(--muted); flex-shrink:0; }
 .inbox-page .quick-replies button { padding:5px 9px; min-height:28px; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
-.inbox-page .composer { display:grid; grid-template-columns:32px minmax(0,1fr) auto; align-items:end; gap:8px; padding:10px 12px; border:0; border-radius:0; background:var(--surface); }
+.inbox-page .composer { display:grid; grid-template-columns:32px minmax(0,1fr) 38px auto; align-items:end; gap:6px; padding:10px 12px; border:0; border-radius:0; background:var(--surface); }
 .inbox-page .composer textarea { grid-column:2; grid-row:1; min-height:40px; height:40px; max-height:112px; resize:none; padding:9px 11px; border:1px solid var(--line); border-radius:12px; background:var(--canvas); font-size:14px; }
 .inbox-page .composer-toolbar { display:contents; }
 .inbox-page .attachment-note { grid-column:1; grid-row:1; align-self:center; font-size:0; padding:6px; }
 .inbox-page .attachment-note svg { width:20px; height:20px; }
-.inbox-page .send { grid-column:3; grid-row:1; min-height:40px; border-radius:12px; padding:9px 12px; }
+.inbox-page .composer-video-search {
+  grid-column:3;
+  grid-row:1;
+  align-self:center;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:38px;
+  height:40px;
+  padding:0;
+  border:1px solid var(--line);
+  border-radius:11px;
+  background:var(--canvas);
+  color:var(--muted);
+  cursor:pointer;
+  transition:background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.inbox-page .composer-video-search:hover:not(:disabled) {
+  background:var(--hover);
+  color:var(--ink);
+}
+.inbox-page .composer-video-search:disabled {
+  opacity:0.5;
+  cursor:default;
+}
+.inbox-page .send { grid-column:4; grid-row:1; min-height:40px; border-radius:12px; padding:9px 10px; gap:6px; }
 .inbox-page .composer-bottom { padding:0 14px; }
 .inbox-page .reply-strip { margin:6px 12px; }
 @media(min-width:768px) { .app { --order-panel-width:380px; } }
@@ -67,8 +92,9 @@
  .chat-header .create-order { padding:8px; }
  .chat-header .create-order span { display:none; }
  .inbox-page .composer textarea { font-size:16px; }
- .inbox-page .composer { gap:5px; padding:8px; grid-template-columns:28px minmax(0,1fr) auto; }
+ .inbox-page .composer { gap:5px; padding:8px; grid-template-columns:36px minmax(0,1fr) 36px 40px; }
  .inbox-page .send { padding:9px; font-size:var(--font-small); }
+ .inbox-page .send .send-label { display:none; }
  .inbox-page .bubble { max-width:90%; }
 }
 
@@ -289,21 +315,38 @@
 }
 @media (max-width: 768px) {
   .inbox-page .composer {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-columns: 36px minmax(0, 1fr) 36px 40px;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     padding: 8px;
   }
   .inbox-page .attachment-note {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
+    width: 36px;
     height: 40px;
-    min-width: 40px;
+    min-width: 36px;
     min-height: 40px;
     padding: 0;
     border-radius: 10px;
+  }
+  .inbox-page .composer-video-search {
+    width: 36px;
+    height: 40px;
+    min-width: 36px;
+    min-height: 40px;
+    border-radius: 10px;
+  }
+  .inbox-page .send {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    padding: 0;
+    gap: 0;
+  }
+  .inbox-page .send .send-label {
+    display: none;
   }
   .inbox-page .attachment-note svg {
     width: 23px;

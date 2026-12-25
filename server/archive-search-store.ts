@@ -182,12 +182,19 @@ export class ArchiveSearchStore {
     }).search(text);
     return ranked
       .slice(offset, offset + limit)
-      .map(({ item: { id, name, type, source } }) => ({
-        id,
-        name,
-        type,
-        source,
-      }));
+      .map(({ item: { id, name, type, source, path: entryPath, root } }) => {
+        let folder: string | undefined;
+        if (type === "video" && entryPath && root) {
+          const rel = path
+            .relative(root, path.dirname(entryPath))
+            .replace(/\\/g, "/")
+            .replace(/^\/+|\/+$/g, "");
+          if (rel && rel !== "." && !rel.startsWith("..")) {
+            folder = rel;
+          }
+        }
+        return folder ? { id, name, type, source, folder } : { id, name, type, source };
+      });
   }
   close() {
     if (!this.supplied) this.db.close();
