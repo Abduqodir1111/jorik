@@ -1665,13 +1665,15 @@ export class TelegramIntegration {
     },
     normalizeIncoming: (p) => new DemoAdapter().normalizeIncoming(p),
     validateReply: (a, m) => {
-      if (
-        !this.authenticated ||
-        !this.client?.connected ||
-        a.state !== "connected"
-      )
+      if (!this.authenticated)
         throw new SendFailure(
           "Нет подключения к Telegram. Откройте «Аккаунты» и восстановите связь.",
+        );
+      if (!this.client?.connected || a.state !== "connected")
+        throw new SendFailure(
+          "Telegram переподключается после кратковременного обрыва сети. Повторная отправка…",
+          false,
+          3000,
         );
       if (m.attachments.length && [...m.text].length > 1024)
         throw new SendFailure(

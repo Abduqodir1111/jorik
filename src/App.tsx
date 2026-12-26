@@ -1192,7 +1192,11 @@ export default function App() {
       } else if (draftSync.current?.pending.size) {
         await flushDrafts();
       }
-      const sent = await api<{ id: string; message?: Message }>(
+      const sent = await api<{
+        id: string;
+        message?: Message;
+        draftVersion?: number;
+      }>(
         `/conversations/${id}/messages`,
         "POST",
         {
@@ -1204,6 +1208,10 @@ export default function App() {
           preserveDraft: override !== undefined,
         },
       );
+      if (typeof sent.draftVersion === "number") {
+        draftSync.current?.syncServerVersion(id, sent.draftVersion);
+        setDraftConflicts([...(draftSync.current?.conflicts.keys() ?? [])]);
+      }
       pending.current = null;
       sentFocus.current = id;
       if (override === undefined) {

@@ -960,7 +960,11 @@ export async function createApp(opts: {
         throw new HttpError("Добавьте текст, фото или видео.");
       const id = store.enqueue(req.params.id, b.text, b.key, b);
       publish();
-      return { id, message: store.message(req.params.id, id) };
+      return {
+        id,
+        message: store.message(req.params.id, id),
+        draftVersion: store.conversation(req.params.id).draftVersion ?? 0,
+      };
     },
   );
 

@@ -18,6 +18,16 @@ export class DraftSync {
     this.versions.set(id, version);
     return true;
   }
+  syncServerVersion(id: string, version: number) {
+    if (version > (this.versions.get(id) ?? 0)) {
+      this.versions.set(id, version);
+    }
+    const pending = this.pending.get(id);
+    if (pending && pending.version < version) {
+      pending.version = version;
+    }
+    this.conflicts.delete(id);
+  }
   edit(id: string, text: string) {
     this.pending.set(id, {
       text,
