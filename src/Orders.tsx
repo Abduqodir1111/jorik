@@ -1,11 +1,13 @@
 import { api } from "./api";
 import { generateOrderReport } from "../shared/order-report";
 import DayAccordion from "./DayAccordion";
+import MonthPeriodPicker, { MONTH_NAMES_RU } from "./MonthPeriodPicker";
 import PreviewModal from "./PreviewModal";
 import AdvancedExportModal from "./AdvancedExportModal";
 import {
   generateDeliveryWorksheet,
   type DeliveryFilter,
+  type DeliverySource,
   type DeliveryWorksheet,
 } from "../shared/delivery-export";
 import CompactOrderForm from "./CompactOrderForm";
@@ -16,9 +18,12 @@ import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { Plus, X, Download, Eye, SlidersHorizontal, Filter } from "lucide-react";
 import {
   localDate,
+  monthDateRange,
+  pluralOrders,
   type CustomerRefusal,
   type Order,
   type OrderInput,
+  type OrderPeriod,
 } from "../shared/orders";
 import type { Account, Conversation } from "../shared/types";
 import { exportToExcel, downloadDelivery } from "./orders-export";
@@ -72,7 +77,7 @@ function groupTitle(value: string) {
     })
   );
 }
-function compactGroupTitle(value: string) {
+function compactGroupTitle(value: string, includeYear = false) {
   const d = new Date(value + "T12:00:00");
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -88,8 +93,10 @@ function compactGroupTitle(value: string) {
       .toLocaleDateString("ru-RU", {
         day: "numeric",
         month: "short",
+        ...(includeYear ? { year: "numeric" } : {}),
       })
       .replace(/\.$/, "")
+      .replace(/\s*г\.?$/, "")
   );
 }
 function compactSumK(value: number) {
@@ -148,10 +155,17 @@ export default function Orders({
     from: "",
     to: "",
   });
-  const [offset, setOffset] = useState(0),
-    [total, setTotal] = useState(0),
+  const [period, setPeriod] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() + 1 };
+  });
+  const [periods, setPeriods] = useState<OrderPeriod[]>([]);
+  const [searchLimit, setSearchLimit] = useState(50);
+  const [total, setTotal] = useState(0),
     [listBusy, setListBusy] = useState(false);
   const loadRevision = useRef(0);
+  const isGlobalSearch = Boolean(filters.q.trim());
+  const hasCustomRange = Boolean(filters.from || filters.to);
   const [formContext, setFormContext] = useState<OrderContext | undefined>();
   const [dayOpen, setDayOpen] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<{
@@ -163,9 +177,7 @@ export default function Orders({
   const hasActiveFilters =
     filters.source !== "ALL" ||
     filters.type !== "all" ||
-    filters.status !== "all" ||
-    Boolean(filters.from) ||
-    Boolean(filters.to);
+    filters.status !== "all";
   const [exportDay, setExportDay] = useState<string | null>(null);
   const exportLock = useRef(false);
   const [previewDay, setPreviewDay] = useState<string | null>(null);
@@ -184,27 +196,41 @@ export default function Orders({
     [history, setHistory] = useState(false);
   const historyDialog = useRef<HTMLDialogElement>(null),
     currentRequest = useRef(0);
+  const loadPeriods = useCallback(async () => {
+    try {
+      const res = await request<{ periods: OrderPeriod[] }>("/periods");
+      setPeriods(res.periods);
+    } catch {
+      // Period counts are auxiliary UI hints.
+    }
+  }, []);
   const load = useCallback(async () => {
     const revision = ++loadRevision.current;
     setListBusy(true);
     try {
-      const query = new URLSearchParams({
-        offset: String(offset),
-        limit: "50",
-        ...Object.fromEntries(
-          Object.entries(filters).filter(([, value]) => !!value),
-        ),
-      });
+      const params: Record<string, string> = {
+        offset: "0",
+        limit: isGlobalSearch ? String(searchLimit) : "2000",
+        source: filters.source,
+        type: filters.type,
+        status: filters.status,
+      };
+      if (isGlobalSearch) {
+        params.q = filters.q.trim();
+      } else if (hasCustomRange) {
+        if (filters.from) params.from = filters.from;
+        if (filters.to) params.to = filters.to;
+      } else {
+        params.year = String(period.year);
+        params.month = String(period.month);
+      }
+      const query = new URLSearchParams(params);
       const page = await request<{ items: Order[]; total: number }>(
         "/browse?" + query,
       );
       if (revision !== loadRevision.current) return;
       const data = page.items;
       setTotal(page.total);
-      if (offset && !data.length && page.total) {
-        setOffset(Math.floor((page.total - 1) / 50) * 50);
-        return;
-      }
       setOrders((old) =>
         JSON.stringify(old) === JSON.stringify(data) ? old : data,
       );
@@ -213,14 +239,14 @@ export default function Orders({
     } finally {
       if (revision === loadRevision.current) setListBusy(false);
     }
-  }, [filters, offset]);
+  }, [filters, isGlobalSearch, hasCustomRange, period, searchLimit]);
   useEffect(() => {
     if (!visible && !form) return;
     let active = true;
     const update = coalesceAsync(async () => {
-      if (active) await load();
+      if (active) await Promise.all([load(), loadPeriods()]);
     });
-    const timer = setTimeout(() => void update(), 250);
+    const timer = setTimeout(() => void update(), 200);
     const changed = () => void update();
     window.addEventListener("jorik:orders-changed", changed);
     return () => {
@@ -228,7 +254,7 @@ export default function Orders({
       clearTimeout(timer);
       window.removeEventListener("jorik:orders-changed", changed);
     };
-  }, [visible, !!form, load]);
+  }, [visible, !!form, load, loadPeriods]);
   const open = useCallback(
     async (order?: Order, ctx?: OrderContext) => {
       if (form || opening.current) return;
@@ -603,6 +629,18 @@ export default function Orders({
       setPreviewDay(null);
     }
   }
+  const periodTotals = useMemo(() => summarizeDayOrders(orders), [orders]);
+  const exportDefaults = useMemo(() => {
+    const source = (filters.source as DeliverySource) || "ALL";
+    if (hasCustomRange) {
+      const fallback = localDate();
+      const startDate = filters.from || filters.to || fallback;
+      const endDate = filters.to || filters.from || fallback;
+      return { startDate, endDate, source };
+    }
+    const range = monthDateRange(period.year, period.month);
+    return { startDate: range.startDate, endDate: range.endDate, source };
+  }, [filters.source, filters.from, filters.to, hasCustomRange, period]);
   async function exportDayFile(day: string) {
     if (exportLock.current) return;
     exportLock.current = true;
@@ -680,9 +718,9 @@ export default function Orders({
                   type="search"
                   aria-label="Поиск заказов"
                   value={filters.q}
-                  placeholder="Поиск: клиент, телефон или книга"
+                  placeholder="Поиск за всё время: клиент, телефон, книга"
                   onChange={(e) => {
-                    setOffset(0);
+                    setSearchLimit(50);
                     setFilters({ ...filters, q: e.target.value });
                   }}
                 />
@@ -694,7 +732,7 @@ export default function Orders({
                     aria-label="Магазин"
                     value={filters.source}
                     onChange={(e) => {
-                      setOffset(0);
+                      setSearchLimit(50);
                       setFilters({ ...filters, source: e.target.value });
                     }}
                   >
@@ -709,7 +747,7 @@ export default function Orders({
                     aria-label="Способ получения"
                     value={filters.type}
                     onChange={(e) => {
-                      setOffset(0);
+                      setSearchLimit(50);
                       setFilters({ ...filters, type: e.target.value });
                     }}
                   >
@@ -725,7 +763,7 @@ export default function Orders({
                     aria-label="Статус оплаты"
                     value={filters.status}
                     onChange={(e) => {
-                      setOffset(0);
+                      setSearchLimit(50);
                       setFilters({ ...filters, status: e.target.value });
                     }}
                   >
@@ -736,33 +774,93 @@ export default function Orders({
                     <option value="courier_refused">Отказы</option>
                   </select>
                 </label>
-                <label className="order-filter-date" data-prefix="С">
-                  <span>С</span>
-                  <input
-                    type="date"
-                    aria-label="Дата с"
-                    value={filters.from}
-                    onChange={(e) => {
-                      setOffset(0);
-                      setFilters({ ...filters, from: e.target.value });
-                    }}
-                  />
-                </label>
-                <label className="order-filter-date" data-prefix="По">
-                  <span>По</span>
-                  <input
-                    type="date"
-                    aria-label="Дата по"
-                    value={filters.to}
-                    min={filters.from || undefined}
-                    onChange={(e) => {
-                      setOffset(0);
-                      setFilters({ ...filters, to: e.target.value });
-                    }}
-                  />
-                </label>
               </div>
             </form>
+          </div>
+          <div className="orders-period-bar">
+            <MonthPeriodPicker
+              year={period.year}
+              month={period.month}
+              from={filters.from}
+              to={filters.to}
+              periods={periods}
+              disabled={isGlobalSearch}
+              onSelectMonth={(year, month) => {
+                setPeriod({ year, month });
+                setFilters((f) => ({ ...f, from: "", to: "" }));
+              }}
+              onApplyRange={(from, to) => {
+                setFilters((f) => ({ ...f, from, to }));
+              }}
+              onResetCurrent={() => {
+                const now = new Date();
+                setPeriod({
+                  year: now.getFullYear(),
+                  month: now.getMonth() + 1,
+                });
+                setFilters((f) => ({ ...f, from: "", to: "" }));
+              }}
+            />
+            {isGlobalSearch ? (
+              <div className="orders-global-search-banner" role="status">
+                <span>
+                  Найдено <strong>{pluralOrders(total)}</strong> за всё время
+                </span>
+                <button
+                  type="button"
+                  className="orders-clear-search"
+                  aria-label="Очистить поиск"
+                  onClick={() => {
+                    setSearchLimit(50);
+                    setFilters((f) => ({ ...f, q: "" }));
+                  }}
+                >
+                  <X size={14} />
+                  <span>Сбросить</span>
+                </button>
+              </div>
+            ) : (
+              <div className="orders-period-summary" aria-label="Итоги периода">
+                <span className="period-summary-title">
+                  {hasCustomRange
+                    ? "Итого за диапазон"
+                    : `${MONTH_NAMES_RU[period.month - 1]} ${period.year}`}
+                </span>
+                <span className="day-sum-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="period-summary-count">
+                  {pluralOrders(total)}
+                </span>
+                {periodTotals.totalAmount > 0 && (
+                  <>
+                    <span className="day-sum-sep" aria-hidden="true">
+                      ·
+                    </span>
+                    <strong className="day-sum-total">
+                      {periodTotals.totalAmount.toLocaleString("ru-RU")} сум
+                    </strong>
+                    <span className="day-sum-split period-summary-split-desktop">
+                      (
+                      <span className="day-sum-paid">
+                        опл. {periodTotals.paidAmount.toLocaleString("ru-RU")}
+                      </span>
+                      {" / "}
+                      <span className="day-sum-unpaid">
+                        к опл.{" "}
+                        {periodTotals.unpaidAmount.toLocaleString("ru-RU")}
+                      </span>
+                      )
+                    </span>
+                    {periodTotals.paidAmount > 0 && (
+                      <span className="day-sum-split period-summary-split-mobile">
+                        (опл. {compactSumK(periodTotals.paidAmount)})
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
           </div>
           {error && !form && (
             <p role="alert" className="orders-error">
@@ -779,7 +877,7 @@ export default function Orders({
             <DayAccordion
               key={day}
               title={groupTitle(day)}
-              mobileTitle={compactGroupTitle(day)}
+              mobileTitle={compactGroupTitle(day, isGlobalSearch)}
               count={items.length}
               desktopSummary={
                 totals.totalAmount > 0 ? (
@@ -862,31 +960,27 @@ export default function Orders({
               </div>
             </DayAccordion>
           ))}
-          <nav className="order-pagination" aria-label="Страницы заказов">
-            <button
-              disabled={listBusy || offset === 0}
-              onClick={() => setOffset(Math.max(0, offset - 50))}
-            >
-              Назад
-            </button>
-            <span role="status">
-              {listBusy
-                ? "Загрузка…"
-                : total
-                  ? `${offset + 1}–${Math.min(total, offset + 50)} из ${total}`
-                  : "0 заказов"}
-            </span>
-            <button
-              disabled={listBusy || offset + 50 >= total}
-              onClick={() => setOffset(offset + 50)}
-            >
-              Далее
-            </button>
-          </nav>
+          {isGlobalSearch && orders.length < total && (
+            <nav className="order-pagination" aria-label="Загрузить ещё результаты">
+              <button
+                type="button"
+                className="secondary orders-load-more"
+                disabled={listBusy}
+                onClick={() => setSearchLimit((n) => n + 50)}
+              >
+                {listBusy
+                  ? "Загрузка…"
+                  : `Показать ещё (показано ${orders.length} из ${total})`}
+              </button>
+            </nav>
+          )}
         </section>
       )}
       {advanced && (
         <AdvancedExportModal
+          defaultStartDate={exportDefaults.startDate}
+          defaultEndDate={exportDefaults.endDate}
+          defaultSource={exportDefaults.source}
           onClose={() => setAdvanced(false)}
           onResult={async (data, filter) => {
             const sheet = generateOrderReport(data, filter);

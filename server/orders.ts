@@ -5,8 +5,10 @@ import { z } from "zod";
 import {
   districts,
   manualSources,
+  monthDateRange,
   type CustomerRefusal,
   type Order,
+  type OrderPeriod,
 } from "../shared/orders.js";
 import type { Store } from "./store.js";
 const date = z
@@ -107,6 +109,14 @@ export function registerOrders(app: FastifyInstance, store: Store) {
       });
     return decode(r);
   };
+  app.get("/api/orders/periods", async () => {
+    const periods = db
+      .prepare(
+        "SELECT CAST(substr(date,1,4) AS INTEGER) AS year, CAST(substr(date,6,2) AS INTEGER) AS month, COUNT(*) AS count FROM orders WHERE length(date)=10 GROUP BY year, month ORDER BY year DESC, month DESC",
+      )
+      .all() as OrderPeriod[];
+    return { periods };
+  });
   app.get("/api/orders/browse", async (req) => {
     const q = z
       .object({
@@ -116,10 +126,12 @@ export function registerOrders(app: FastifyInstance, store: Store) {
         status: z
           .enum(["all", "unpaid", "paid", "not_delivered", "courier_refused"])
           .default("all"),
+        year: z.coerce.number().int().min(2000).max(2100).optional(),
+        month: z.coerce.number().int().min(1).max(12).optional(),
         from: date.optional(),
         to: date.optional(),
         offset: z.coerce.number().int().min(0).max(1000000).default(0),
-        limit: z.coerce.number().int().min(1).max(100).default(50),
+        limit: z.coerce.number().int().min(1).max(2000).default(50),
       })
       .parse(req.query);
     const where: string[] = [],
@@ -151,13 +163,24 @@ export function registerOrders(app: FastifyInstance, store: Store) {
     } else if (q.status === "courier_refused") {
       where.push("COALESCE(json_extract(data,'$.courierRefused'),0)=1");
     }
-    if (q.from) {
-      where.push("date>=?");
-      values.push(q.from);
-    }
-    if (q.to) {
-      where.push("date<=?");
-      values.push(q.to);
+    const isGlobalSearch = Boolean(q.q);
+    const hasCustomRange = Boolean(q.from || q.to);
+    if (!isGlobalSearch && !hasCustomRange) {
+      const now = new Date();
+      const targetYear = q.year ?? now.getFullYear();
+      const targetMonth = q.month ?? now.getMonth() + 1;
+      const range = monthDateRange(targetYear, targetMonth);
+      where.push("date>=? AND date<=?");
+      values.push(range.startDate, range.endDate);
+    } else {
+      if (q.from) {
+        where.push("date>=?");
+        values.push(q.from);
+      }
+      if (q.to) {
+        where.push("date<=?");
+        values.push(q.to);
+      }
     }
     const clause = where.length ? " WHERE " + where.join(" AND ") : "";
     const total = (

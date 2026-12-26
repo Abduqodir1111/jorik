@@ -5,9 +5,15 @@ import { X } from "lucide-react";
 import { localDate, type Order } from "../shared/orders";
 import type { DeliveryFilter, DeliverySource } from "../shared/delivery-export";
 export default function AdvancedExportModal({
+  defaultStartDate,
+  defaultEndDate,
+  defaultSource,
   onClose,
   onResult,
 }: {
+  defaultStartDate?: string;
+  defaultEndDate?: string;
+  defaultSource?: DeliverySource;
   onClose: () => void;
   onResult: (orders: Order[], filter: DeliveryFilter) => Promise<void>;
 }) {
@@ -15,9 +21,9 @@ export default function AdvancedExportModal({
     lock = useRef(false),
     controller = useRef<AbortController | null>(null);
   const [filter, setFilter] = useState<DeliveryFilter>({
-      startDate: localDate(),
-      endDate: localDate(),
-      source: "ALL",
+      startDate: defaultStartDate || localDate(),
+      endDate: defaultEndDate || defaultStartDate || localDate(),
+      source: defaultSource || "ALL",
     }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");

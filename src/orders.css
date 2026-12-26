@@ -1003,3 +1003,335 @@
     font-size: 16px;
   }
 }
+
+/* Month/year period navigation, month summary, global search banner & custom range popover. */
+.orders-period-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 14px;
+}
+.period-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+.period-picker.is-muted {
+  opacity: 0.6;
+}
+.period-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+  max-width: 100%;
+}
+.period-stepper button {
+  height: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+.period-stepper button:hover {
+  background: var(--hover);
+}
+.period-nav-btn {
+  min-width: 34px;
+  padding: 0 8px !important;
+  color: var(--muted) !important;
+}
+.period-nav-btn.has-next-orders {
+  color: var(--accent) !important;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  gap: 4px;
+  padding: 0 9px !important;
+}
+.period-next-hint {
+  font-size: 12px;
+  font-weight: 650;
+}
+.period-trigger {
+  border-inline: 1px solid var(--line) !important;
+  padding: 0 12px !important;
+  gap: 6px;
+}
+.period-trigger.is-custom-range {
+  color: var(--accent);
+}
+.period-trigger svg.is-open {
+  transform: rotate(180deg);
+}
+.period-current-btn {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
+  white-space: nowrap;
+}
+.period-current-btn:hover {
+  background: var(--hover);
+}
+.period-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: min(320px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+}
+.dark .period-popover {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.period-years {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.period-years::-webkit-scrollbar {
+  display: none;
+}
+.period-years button {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  flex-shrink: 0;
+}
+.period-years button.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.period-months-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.period-month-btn {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 36px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.period-month-btn:hover {
+  background: var(--hover);
+}
+.period-month-btn.is-empty {
+  color: var(--muted);
+  opacity: 0.72;
+}
+.period-month-btn.is-current {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.period-month-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  opacity: 1;
+}
+.period-month-btn small {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: var(--hover);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.period-month-btn.is-active small {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.period-custom-range {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.period-custom-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.period-custom-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.period-custom-inputs label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  min-width: 0;
+}
+.period-custom-inputs input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 13px;
+  box-sizing: border-box;
+}
+.period-custom-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.period-custom-actions button {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.period-range-clear {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+.orders-period-summary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.period-summary-title {
+  font-weight: 650;
+  color: var(--ink);
+}
+.period-summary-split-mobile {
+  display: none;
+}
+.orders-global-search-banner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  color: var(--ink);
+  font-size: 13px;
+}
+.orders-clear-search {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  gap: 4px;
+}
+.orders-load-more {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .orders-period-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .period-picker {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .period-stepper {
+    flex: 1 1 auto;
+    justify-content: space-between;
+  }
+  .period-trigger {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-width: 0;
+  }
+  .period-stepper button {
+    height: 38px;
+    min-height: 38px;
+  }
+  .period-custom-inputs input[type="date"] {
+    font-size: 16px;
+    height: 40px;
+  }
+  .orders-period-summary {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .period-summary-split-desktop {
+    display: none;
+  }
+  .period-summary-split-mobile {
+    display: inline;
+  }
+  .orders-global-search-banner {
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 12px;
+  }
+}

@@ -68,6 +68,23 @@ export interface CourierSyncConfig {
   spreadsheetId: string | null;
   status: CourierSyncStatus;
 }
+export interface OrderPeriod {
+  year: number;
+  month: number;
+  count: number;
+}
+export function monthDateRange(year: number, month: number): {
+  startDate: string;
+  endDate: string;
+} {
+  const y = String(year).padStart(4, "0");
+  const m = String(month).padStart(2, "0");
+  const lastDay = new Date(year, month, 0).getDate();
+  return {
+    startDate: `${y}-${m}-01`,
+    endDate: `${y}-${m}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
 export function localDate(now = new Date()) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
